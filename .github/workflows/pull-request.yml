@@ -1,0 +1,59 @@
+name: Pull Request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Build and test (no warnings allowed)
+        run: ./gradlew build -PwarningsAsErrors=true --warning-mode=fail --stacktrace
+
+      - name: Verify kotlin-js-store/yarn.lock is unchanged
+        run: |
+          if [ -n "$(git status --porcelain -- kotlin-js-store)" ]; then
+            echo "::error file=kotlin-js-store/yarn.lock::yarn.lock changed during the build. npm dependencies changed without a committed lock file update. Run './gradlew kotlinUpgradeYarnLock' locally, review the diff and commit it."
+            git status --porcelain -- kotlin-js-store
+            git --no-pager diff -- kotlin-js-store
+            exit 1
+          fi
+          echo "kotlin-js-store/yarn.lock is up to date."
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          retention-days: 7

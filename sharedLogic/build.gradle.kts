@@ -7,6 +7,11 @@ plugins {
 }
 
 kotlin {
+    compilerOptions {
+        allWarningsAsErrors = providers.gradleProperty("warningsAsErrors")
+            .map { it.toBoolean() }
+            .orElse(false)
+    }
     listOf(
         iosArm64(),
         iosSimulatorArm64()
