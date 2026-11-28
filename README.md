@@ -34,5 +34,5 @@ this will create three platform targets:
 | Platform | Where | Handle |
 |---|---|---|
 | Web | GitHub Packages (npm) | `@ysocialoss/shared` |
-| Android | GitHub Packages (Maven) | `cc.ysocial.shared:sharedLogic-android` |
+| Android | GitHub Packages (Maven) | `cc.ysocial.shared:sharedlogic-android` |
 | iOS | GitHub Release asset + Swift Package | `https://github.com/ysocialoss/shared` |

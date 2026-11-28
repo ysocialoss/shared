@@ -80,6 +80,11 @@ kotlin {
 }
 
 publishing {
+    // GitHub Packages rejects artifact IDs with uppercase letters (HTTP 422),
+    // so publish "sharedLogic-android" as "sharedlogic-android".
+    publications.withType<MavenPublication>().configureEach {
+        artifactId = artifactId.lowercase()
+    }
     repositories {
         maven {
             name = "GitHubPackages"
