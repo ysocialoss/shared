@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Only allow releases from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases can only be started from main (got ${GITHUB_REF})."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node (GitHub Packages registry)
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: '@ysocialoss'
+
+      - name: Compute next version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          latest=${latest:-v0.0.0}
+          IFS=. read -r major minor patch <<< "${latest#v}"
+          case "$BUMP" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          version="$major.$minor.$patch"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists."
+            exit 1
+          fi
+          echo "Releasing $latest -> v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        uses: ./.github/actions/build-and-test
+        with:
+          gradle-args: >-
+            :sharedLogic:assembleSharedLogicReleaseXCFramework
+            :sharedLogic:jsBrowserProductionLibraryDistribution
+            -Pversion=${{ env.VERSION }}
+
+      - name: Publish Android package
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :sharedLogic:publishAndroidPublicationToGitHubPackagesRepository -Pversion="$VERSION" --stacktrace
+
+      - name: Publish web package
+        working-directory: sharedLogic/build/dist/js/productionLibrary
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm publish
+
+      - name: Package iOS XCFramework
+        run: |
+          ditto -c -k --keepParent sharedLogic/build/XCFrameworks/release/SharedLogic.xcframework SharedLogic.xcframework.zip
+          echo "CHECKSUM=$(swift package compute-checksum SharedLogic.xcframework.zip)" >> "$GITHUB_ENV"
+
+      - name: Create Swift Package release tag
+        run: |
+          cat > Package.swift <<EOF
+          // swift-tools-version:5.9
+          import PackageDescription
+
+          let package = Package(
+              name: "SharedLogic",
+              platforms: [.iOS(.v15)],
+              products: [
+                  .library(name: "SharedLogic", targets: ["SharedLogic"])
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "SharedLogic",
+                      url: "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/SharedLogic.xcframework.zip",
+                      checksum: "${CHECKSUM}"
+                  )
+              ]
+          )
+          EOF
+          # Das ist die official github bot identity, damit das release zu dem bot zugeordnet wird
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --detach
+          git add Package.swift
+          git commit -m "Release ${TAG}"
+          git tag -a "$TAG" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$TAG" SharedLogic.xcframework.zip --title "$TAG" --generate-notes --verify-tag

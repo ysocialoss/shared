@@ -23,3 +23,16 @@ It contains no UI. Its purpose is to hold code shared across clients:
 - Common/Android: `./gradlew :sharedLogic:testAndroidHostTest`
 - Web: `./gradlew :sharedLogic:jsTest`
 - iOS: `./gradlew :sharedLogic:iosSimulatorArm64Test`
+
+## How to release
+
+Releases are started by manually and only run from `main`:
+GitHub → Actions → **Release** → Run workflow → pick the bump type (`patch`, `minor` or `major`).
+
+this will create three platform targets:
+
+| Platform | Where | Handle |
+|---|---|---|
+| Web | GitHub Packages (npm) | `@ysocialoss/shared` |
+| Android | GitHub Packages (Maven) | `cc.ysocial.shared:sharedLogic-android` |
+| iOS | GitHub Release asset + Swift Package | `https://github.com/ysocialoss/shared` |
