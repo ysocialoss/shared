@@ -1,48 +1,25 @@
-This is a Kotlin Multiplatform project targeting Android, iOS, Web.
+This is the shared Kotlin Multiplatform core of ysocial, targeting Android, iOS and Web (JS).
 
-* [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+It contains no UI. Its purpose is to hold code shared across clients:
 
-* [/sharedLogic](./sharedLogic/src) is for the code that will be shared between app targets in the project.
-  The most important subfolder is [commonMain](./sharedLogic/src/commonMain/kotlin). If preferred, you
-  can add code to the platform-specific folders here too.
+* API calls
+* API contracts (request/response models)
+* Authentication
 
-* [/sharedUI](./sharedUI/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-    - [commonMain](./sharedUI/src/commonMain/kotlin) is for code that’s common for all targets.
-    - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-      For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-      the [iosMain](./sharedUI/src/iosMain/kotlin) folder would be the right place for such calls.
-      Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./sharedUI/src/jvmMain/kotlin)
-      folder is the appropriate location.
+## Structure
 
-* [/webApp](./webApp) contains a React web application. It uses the Kotlin/JS library produced
-  by the [sharedLogic](./sharedLogic) module.
+* [/sharedLogic](./sharedLogic/src) is the shared core module.
+  The most important subfolder is [commonMain](./sharedLogic/src/commonMain/kotlin). Platform-specific
+  implementations go into `androidMain`, `iosMain` and `jsMain`.
 
-### Running the apps
+## Artifacts
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and
-options:
+- Android: `./gradlew :sharedLogic:assemble`
+- iOS framework (`SharedLogic`): `./gradlew :sharedLogic:linkReleaseFrameworkIosArm64`
+- JS library with TypeScript definitions: `./gradlew :sharedLogic:jsBrowserProductionLibraryDistribution`
 
-- Android app: `./gradlew :androidApp:assembleDebug`
-- Web app:
-    1. Install [Node.js](https://nodejs.org/en/download) (which includes `npm`)
-    2. Build and run the web application:
-       ```shell
-       npm run build:shared
-       npm install
-       npm run start
-       ```
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+## Running tests
 
-### Running tests
-
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
-
-- Android tests: `./gradlew :sharedUI:testAndroidHostTest :sharedLogic:testAndroidHostTest`
-- Web tests: `./gradlew :sharedLogic:jsTest`
-- iOS tests: `./gradlew :sharedLogic:iosSimulatorArm64Test`
-
----
-
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+- Common/Android: `./gradlew :sharedLogic:testAndroidHostTest`
+- Web: `./gradlew :sharedLogic:jsTest`
+- iOS: `./gradlew :sharedLogic:iosSimulatorArm64Test`
