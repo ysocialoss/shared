@@ -1,10 +1,15 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.kotlinSerialization)
+    `maven-publish`
 }
+
+// The version is passed by the release workflow via -Pversion=X.Y.Z.
+group = "cc.ysocial.shared"
 
 kotlin {
     compilerOptions {
@@ -12,6 +17,7 @@ kotlin {
             .map { it.toBoolean() }
             .orElse(false)
     }
+    val xcf = XCFramework("SharedLogic")
     listOf(
         iosArm64(),
         iosSimulatorArm64()
@@ -19,6 +25,7 @@ kotlin {
         iosTarget.binaries.framework {
             baseName = "SharedLogic"
             isStatic = true
+            xcf.add(this)
         }
     }
     js {
@@ -26,6 +33,12 @@ kotlin {
         browser()
         binaries.library()
         generateTypeScriptDefinitions()
+        compilations.getByName("main").packageJson {
+            // GitHub Packages requires the npm package to be scoped to the repository owner.
+            name = "@ysocialoss/shared"
+            customField("repository", mapOf("type" to "git", "url" to "https://github.com/ysocialoss/shared.git"))
+            customField("publishConfig", mapOf("registry" to "https://npm.pkg.github.com"))
+        }
         compilerOptions {
             target = "es2015"
             optIn.add("kotlin.js.ExperimentalJsExport")
@@ -62,6 +75,19 @@ kotlin {
         jsMain.dependencies {
             implementation(libs.wrappers.browser)
             implementation(libs.ktor.client.js)
+        }
+    }
+}
+
+publishing {
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/ysocialoss/shared")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                password = System.getenv("GITHUB_TOKEN")
+            }
         }
     }
 }

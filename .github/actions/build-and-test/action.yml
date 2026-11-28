@@ -1,0 +1,60 @@
+name: Build and test
+description: >
+  Sets up JDK, Gradle and the Kotlin/Native toolchain, builds all targets and runs all tests
+  with warnings treated as errors, and fails if kotlin-js-store/yarn.lock changed during the build.
+  Expects the repository to be checked out already.
+
+inputs:
+  gradle-args:
+    description: Extra Gradle tasks and arguments appended to `./gradlew build`.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-read-only: false
+
+    - name: Cache Kotlin/Native toolchain
+      uses: actions/cache@v6
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+        restore-keys: konan-${{ runner.os }}-
+
+    - name: Build and test (no warnings allowed)
+      shell: bash
+      env:
+        GRADLE_ARGS: ${{ inputs.gradle-args }}
+      run: |
+        ./gradlew build $GRADLE_ARGS -PwarningsAsErrors=true --warning-mode=fail --stacktrace
+
+    - name: Verify kotlin-js-store/yarn.lock is unchanged
+      shell: bash
+      run: |
+        if [ -n "$(git status --porcelain -- kotlin-js-store)" ]; then
+          echo "::error file=kotlin-js-store/yarn.lock::yarn.lock changed during the build. npm dependencies changed without a committed lock file update. Run './gradlew kotlinUpgradeYarnLock' locally, review the diff and commit it."
+          git status --porcelain -- kotlin-js-store
+          git --no-pager diff -- kotlin-js-store
+          exit 1
+        fi
+        echo "kotlin-js-store/yarn.lock is up to date."
+
+    - name: Upload test reports
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-reports
+        path: |
+          **/build/reports/tests/
+          **/build/test-results/
+        retention-days: 7
