@@ -3,10 +3,29 @@ package cc.ysocial.shared.network
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.HttpRequest
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpMethod
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
+
+/** When reads are retried. Writes are never retried automatically. */
+data class RetryPolicy(
+    val maxRetries: Int = 5,
+    val baseDelayMs: Long = 1_000,
+    val maxDelayMs: Long = 30_000,
+) {
+    /** Exponential backoff: base, 2×base, 4×base, ... capped at [maxDelayMs]. */
+    internal fun delayFor(retry: Int): Long =
+        (baseDelayMs shl (retry - 1).coerceIn(0, 5)).coerceAtMost(maxDelayMs)
+}
 
 /**
  * Builds the [HttpClient] used by all API classes.
@@ -14,6 +33,10 @@ import kotlinx.serialization.json.Json
  * The platform engine (OkHttp on Android, Darwin on iOS, Fetch on JS) is picked automatically
  * from the dependencies of each source set. Pass [engine] explicitly to override it, e.g. with a
  * `MockEngine` in tests.
+ *
+ * HTTP and network failures surface as an [ApiError]; read bodies with [decode] so contract
+ * violations do too. GET requests that fail with a transient error
+ * ([ApiError.isTransient]) are retried according to [retry].
  */
 object HttpClientFactory {
 
@@ -22,13 +45,44 @@ object HttpClientFactory {
         explicitNulls = false
     }
 
-    fun create(baseUrl: String, engine: HttpClientEngine? = null): HttpClient {
+    fun create(
+        baseUrl: String,
+        engine: HttpClientEngine? = null,
+        retry: RetryPolicy = RetryPolicy(),
+    ): HttpClient {
         val config: HttpClientConfig<*>.() -> Unit = {
-            // Non-2xx responses throw a ResponseException instead of failing during deserialization.
-            expectSuccess = true
+            // Status codes are checked by the validator below so they surface as ApiError.
+            expectSuccess = false
 
             install(ContentNegotiation) {
                 json(json)
+            }
+
+            install(HttpRequestRetry) {
+                maxRetries = retry.maxRetries
+                retryIf { request, response ->
+                    request.method == HttpMethod.Get && response.status.value in ApiError.TRANSIENT_STATUSES
+                }
+                retryOnExceptionIf { request, cause ->
+                    request.method == HttpMethod.Get && cause is IOException
+                }
+                delayMillis(respectRetryAfterHeader = false) { attempt -> retry.delayFor(attempt) }
+            }
+
+            HttpResponseValidator {
+                validateResponse { response ->
+                    if (response.status.isSuccess()) return@validateResponse
+                    val code = runCatching { json.decodeFromString<ApiErrorBody>(response.bodyAsText()).error }
+                        .getOrDefault(ApiError.UNEXPECTED_RESPONSE)
+                    throw ApiError(response.status.value, code, response.call.request.endpoint())
+                }
+                handleResponseExceptionWithRequest { cause, request ->
+                    throw when (cause) {
+                        is ApiError, is CancellationException -> cause
+                        is IOException -> ApiError(0, ApiError.NETWORK_UNAVAILABLE, request.endpoint(), cause)
+                        else -> cause
+                    }
+                }
             }
 
             defaultRequest {
@@ -37,4 +91,6 @@ object HttpClientFactory {
         }
         return if (engine != null) HttpClient(engine, config) else HttpClient(config)
     }
+
+    private fun HttpRequest.endpoint() = "${method.value} ${url.encodedPath}"
 }

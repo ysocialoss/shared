@@ -1,10 +1,10 @@
 package cc.ysocial.shared.api
 
-import cc.ysocial.shared.contract.PingResponse
+import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.HttpClientFactory
+import cc.ysocial.shared.network.RetryPolicy
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.ResponseException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -33,8 +33,8 @@ class PingApiTest {
     @Test
     fun pingThrowsOnServerError() = runTest {
         val engine = MockEngine { respond("", HttpStatusCode.ServiceUnavailable) }
-        val api = PingApi(HttpClientFactory.create("https://api.example.com", engine))
+        val api = PingApi(HttpClientFactory.create("https://api.example.com", engine, RetryPolicy(maxRetries = 0)))
 
-        assertFailsWith<ResponseException> { api.ping() }
+        assertFailsWith<ApiError> { api.ping() }
     }
 }

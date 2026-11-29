@@ -1,6 +1,5 @@
 package cc.ysocial.shared.api
 
-import cc.ysocial.shared.contract.PingResponse
 import cc.ysocial.shared.network.HttpClientFactory
 import kotlin.js.Promise
 import kotlinx.coroutines.MainScope
