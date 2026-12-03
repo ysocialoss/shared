@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -13,7 +15,6 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 
 /** When reads are retried. Writes are never retried automatically. */
@@ -38,6 +39,9 @@ data class RetryPolicy(
  * violations do too. GET requests that fail with a transient error
  * ([ApiError.isTransient]) are retried according to [retry]. [auth] picks how the session is
  * sent: cookies in the browser, a bearer token in native apps.
+ *
+ * There is no default timeout. Set one per request with `timeout { requestTimeoutMillis = ... }`;
+ * running out surfaces as `ApiError(408, "request_timeout")`.
  */
 object HttpClientFactory {
 
@@ -62,13 +66,17 @@ object HttpClientFactory {
 
             if (auth is SessionAuth.Token) install(bearerTokenPlugin(auth.store))
 
+            install(HttpTimeout)
+            installPlatformDefaults()
+
             install(HttpRequestRetry) {
                 maxRetries = retry.maxRetries
                 retryIf { request, response ->
                     request.method == HttpMethod.Get && response.status.value in ApiError.TRANSIENT_STATUSES
                 }
                 retryOnExceptionIf { request, cause ->
-                    request.method == HttpMethod.Get && cause is IOException
+                    request.method == HttpMethod.Get &&
+                        (cause is HttpRequestTimeoutException || cause.isNetworkFailure())
                 }
                 delayMillis(respectRetryAfterHeader = false) { attempt -> retry.delayFor(attempt) }
             }
@@ -83,8 +91,15 @@ object HttpClientFactory {
                 handleResponseExceptionWithRequest { cause, request ->
                     throw when (cause) {
                         is ApiError, is CancellationException -> cause
-                        is IOException -> ApiError(0, ApiError.NETWORK_UNAVAILABLE, request.endpoint(), cause)
-                        else -> cause
+                        // A timeout is an IOException too, so it is checked first.
+                        is HttpRequestTimeoutException ->
+                            ApiError(408, ApiError.REQUEST_TIMEOUT, request.endpoint(), cause)
+                        else ->
+                            if (cause.isNetworkFailure()) {
+                                ApiError(0, ApiError.NETWORK_UNAVAILABLE, request.endpoint(), cause)
+                            } else {
+                                cause
+                            }
                     }
                 }
             }

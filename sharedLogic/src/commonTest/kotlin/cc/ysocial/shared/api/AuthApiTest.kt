@@ -188,4 +188,80 @@ class AuthApiTest {
         assertEquals("invalid_handle", error.code)
         assertEquals("POST /auth/profile", error.endpoint)
     }
+
+    @Test
+    fun activeSessionReadsTranslation() = runTest {
+        val session = sessionReturning(
+            """
+            {"authenticated": true, "needsOnboarding": false, "translation": true, "avatarUrl": null,
+             "suggestedHandle": "d",
+             "user": {"id": "u1", "handle": "d", "displayName": "D", "avatarUrl": null,
+                      "bannerUrl": null, "bannerCrop": null}}
+            """,
+        ).session()
+
+        assertEquals(true, assertIs<Session.Active>(session).translation)
+    }
+
+    @Test
+    fun sessionOnceIsNotRetried() = runTest {
+        var calls = 0
+        val api = api { request ->
+            calls++
+            assertEquals("https://api.example.com/auth/me", request.url.toString())
+            respond("", HttpStatusCode.ServiceUnavailable)
+        }
+
+        assertEquals(503, assertFailsWith<ApiError> { api.sessionOnce() }.status)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun setNavigationItemsSendsItemIds() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Put, request.method)
+            assertEquals("https://api.example.com/auth/navigation", request.url.toString())
+            assertEquals(
+                """{"userId":"u1","items":["feed","search"]}""",
+                request.body.toByteArray().decodeToString(),
+            )
+            respond("", HttpStatusCode.NoContent)
+        }
+
+        api.setNavigationItems("u1", listOf(NavigationItem.FEED, NavigationItem.SEARCH))
+    }
+
+    @Test
+    fun setNavigationItemsSendsNullForTheDefault() = runTest {
+        val api = api { request ->
+            assertEquals("""{"userId":"u1","items":null}""", request.body.toByteArray().decodeToString())
+            respond("", HttpStatusCode.NoContent)
+        }
+
+        api.setNavigationItems("u1", null)
+    }
+
+    @Test
+    fun setNamePaintsDisabled() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Put, request.method)
+            assertEquals("https://api.example.com/auth/name-paints", request.url.toString())
+            assertEquals("""{"userId":"u1","disabled":true}""", request.body.toByteArray().decodeToString())
+            respond("", HttpStatusCode.NoContent)
+        }
+
+        api.setNamePaintsDisabled("u1", disabled = true)
+    }
+
+    @Test
+    fun setNamePaintAnimationsDisabled() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Put, request.method)
+            assertEquals("https://api.example.com/auth/name-paint-animations", request.url.toString())
+            assertEquals("""{"userId":"u1","disabled":false}""", request.body.toByteArray().decodeToString())
+            respond("", HttpStatusCode.NoContent)
+        }
+
+        api.setNamePaintAnimationsDisabled("u1", disabled = false)
+    }
 }

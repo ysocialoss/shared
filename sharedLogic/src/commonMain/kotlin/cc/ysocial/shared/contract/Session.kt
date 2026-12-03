@@ -56,6 +56,8 @@ sealed class Session {
         val termsVersion: String = "",
         /** The user still has to pick between a personalized and a chronological feed. */
         val feedChoiceNeeded: Boolean = false,
+        /** Post translation is available for this user. */
+        val translation: Boolean = false,
     ) : Session()
 }
 
@@ -86,8 +88,9 @@ data class SessionUser(
 @JsExport
 @Serializable
 data class Ban(
+    /** ISO 8601. A String rather than an Instant, which can't be exported to TypeScript. */
     val at: String,
-    val reason: String?, // Instant cant be converted to Typescript
+    val reason: String?,
     val by: String?,
     val byProfileHandle: String? = null,
 ) {

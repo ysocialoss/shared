@@ -4,6 +4,7 @@ package cc.ysocial.shared.contract
 
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,6 +36,8 @@ sealed class PaintDefinition {
     data class Linear(
         val angle: Double,
         override val stops: List<PaintStop>,
+        // Absent rather than null when encoded, as the API sends it.
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
         val interpolation: Interpolation? = null,
     ) : PaintDefinition() {
         init {

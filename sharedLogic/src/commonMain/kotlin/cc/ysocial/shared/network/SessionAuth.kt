@@ -33,7 +33,7 @@ interface SessionTokenStore {
     fun set(token: String?)
 }
 
-/** Unsave in memory store. Only use for tests. */
+/** Unsafe in-memory store. Only use it in tests. */
 class InMemorySessionTokenStore(private var token: String? = null) : SessionTokenStore {
     override fun get(): String? = token
 

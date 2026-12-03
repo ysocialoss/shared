@@ -27,6 +27,8 @@ class ApiError(
     internal companion object {
         const val NETWORK_UNAVAILABLE = "network_unavailable"
         const val UNEXPECTED_RESPONSE = "unexpected_response"
+        const val REQUEST_TIMEOUT = "request_timeout"
+
         val TRANSIENT_STATUSES = setOf(0, 408, 425, 500, 502, 503, 504)
     }
 }
