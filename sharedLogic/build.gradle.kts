@@ -60,6 +60,8 @@ kotlin {
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
+            implementation(libs.kotlincrypto.hash.sha2)
+            implementation(libs.kotlincrypto.random)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
