@@ -36,7 +36,8 @@ data class RetryPolicy(
  *
  * HTTP and network failures surface as an [ApiError]; read bodies with [decode] so contract
  * violations do too. GET requests that fail with a transient error
- * ([ApiError.isTransient]) are retried according to [retry].
+ * ([ApiError.isTransient]) are retried according to [retry]. [auth] picks how the session is
+ * sent: cookies in the browser, a bearer token in native apps.
  */
 object HttpClientFactory {
 
@@ -49,6 +50,7 @@ object HttpClientFactory {
         baseUrl: String,
         engine: HttpClientEngine? = null,
         retry: RetryPolicy = RetryPolicy(),
+        auth: SessionAuth = SessionAuth.Browser,
     ): HttpClient {
         val config: HttpClientConfig<*>.() -> Unit = {
             // Status codes are checked by the validator below so they surface as ApiError.
@@ -57,6 +59,8 @@ object HttpClientFactory {
             install(ContentNegotiation) {
                 json(json)
             }
+
+            if (auth is SessionAuth.Token) install(bearerTokenPlugin(auth.store))
 
             install(HttpRequestRetry) {
                 maxRetries = retry.maxRetries
