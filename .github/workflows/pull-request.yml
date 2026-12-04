@@ -13,7 +13,9 @@ concurrency:
 jobs:
   build:
     name: Build & Test
-    runs-on: macos-latest
+    # Branch PRs run on the ephemeral self-hosted macOS VMs (a fresh VM per job, deleted afterwards).
+    # PRs from forks stay on GitHub-hosted runners, so outside code never runs on our hardware.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","ysocial-mac"]') }}
     timeout-minutes: 15
     steps:
       - name: Checkout
