@@ -42,6 +42,7 @@ kotlin {
         compilerOptions {
             target = "es2015"
             optIn.add("kotlin.js.ExperimentalJsExport")
+            optIn.add("kotlin.js.ExperimentalJsStatic")
         }
     }
     android {

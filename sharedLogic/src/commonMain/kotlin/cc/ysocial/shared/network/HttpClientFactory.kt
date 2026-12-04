@@ -22,6 +22,11 @@ data class RetryPolicy(
     val maxRetries: Int = 5,
     val baseDelayMs: Long = 1_000,
     val maxDelayMs: Long = 30_000,
+    /**
+     * Called when a request starts retrying, e.g. to show a "reconnecting" banner. Returns the
+     * function to call once that request is done, whether it succeeded or failed.
+     */
+    val onRetry: (() -> (() -> Unit))? = null,
 ) {
     /** Exponential backoff: base, 2×base, 4×base, ... capped at [maxDelayMs]. */
     internal fun delayFor(retry: Int): Long =
@@ -69,8 +74,12 @@ object HttpClientFactory {
             install(HttpTimeout)
             installPlatformDefaults()
 
+            // Before HttpRequestRetry, so it wraps every attempt of a request.
+            retry.onRetry?.let { install(retryListenerPlugin(it)) }
+
             install(HttpRequestRetry) {
                 maxRetries = retry.maxRetries
+                modifyRequest { request -> request.attributes.getOrNull(RetryState)?.started() }
                 retryIf { request, response ->
                     request.method == HttpMethod.Get && response.status.value in ApiError.TRANSIENT_STATUSES
                 }

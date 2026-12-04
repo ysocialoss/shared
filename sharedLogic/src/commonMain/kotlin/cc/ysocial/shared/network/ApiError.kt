@@ -24,6 +24,19 @@ class ApiError(
     /** Whether retrying the same request later can succeed (transport and capacity failures). */
     val isTransient: Boolean get() = status in TRANSIENT_STATUSES
 
+    /**
+     * Code shown to people next to the error message, e.g. `YS-1001`, so a report can be traced
+     * to the exact cause. Known codes have a fixed number ([TRACE_CODES]); others get a stable
+     * `YS-9xxx` derived from status and code. `YS-0001` means the server was never reached.
+     */
+    val traceCode: String
+        get() {
+            if (status == 0) return "YS-0001"
+            TRACE_CODES[code]?.let { return "YS-$it" }
+            val hash = "$status:$code".fold(0) { hash, char -> (hash * 31 + char.code) % 1000 }
+            return "YS-${9000 + hash}"
+        }
+
     internal companion object {
         const val NETWORK_UNAVAILABLE = "network_unavailable"
         const val UNEXPECTED_RESPONSE = "unexpected_response"
