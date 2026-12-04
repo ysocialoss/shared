@@ -4,6 +4,7 @@ import cc.ysocial.shared.contract.Session
 import cc.ysocial.shared.network.HttpClientFactory
 import cc.ysocial.shared.network.RetryPolicy
 import kotlin.js.Promise
+import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -49,9 +50,24 @@ internal fun Session.toJson(): JsonObject = when (this) {
     )
 }
 
-/** Reads are retried inside the client unless [retryReads] is off, e.g. when the caller retries. */
-internal fun webClient(baseUrl: String, retryReads: Boolean) =
-    HttpClientFactory.create(baseUrl, retry = if (retryReads) RetryPolicy() else RetryPolicy(maxRetries = 0))
+private var connectionRetryListener: (() -> (() -> Unit))? = null
+
+/**
+ * Tells the web app when requests start retrying, e.g. to show a "reconnecting" banner:
+ * [listener] is called when a request starts retrying and returns the function to call once
+ * it is done. Applies to `AuthApi`, `PaintsApi` and every other facade.
+ */
+@JsExport
+fun setConnectionRetryListener(listener: (() -> (() -> Unit))?) {
+    connectionRetryListener = listener
+}
+
+/** Client for the API at the page's own origin, reporting retries to the listener above. */
+internal fun webClient() =
+    HttpClientFactory.create(
+        window.location.origin,
+        retry = RetryPolicy(onRetry = { connectionRetryListener?.invoke() ?: {} }),
+    )
 
 /**
  * Runs [block] as a promise that [signal] can cancel. An aborted call rejects with
