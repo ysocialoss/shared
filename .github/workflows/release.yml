@@ -20,7 +20,8 @@ concurrency:
 jobs:
   release:
     name: Release
-    runs-on: macos-latest
+    # Ephemeral self-hosted macOS VM (fresh per job). Releases only start from main by hand.
+    runs-on: [self-hosted, macOS, ARM64, ysocial-mac]
     timeout-minutes: 30
     steps:
       - name: Only allow releases from main
