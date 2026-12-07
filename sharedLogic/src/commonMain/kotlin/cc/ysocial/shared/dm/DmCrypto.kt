@@ -10,6 +10,7 @@ import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDSA
 import dev.whyoleg.cryptography.algorithms.RSA
 import dev.whyoleg.cryptography.algorithms.SHA256
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -68,12 +69,29 @@ object DmCrypto {
     private suspend fun sign(device: LocalDevice, payload: ByteArray): String =
         encode(device.signing.signatureGenerator(SHA256, ECDSA.SignatureFormat.RAW).generateSignature(payload))
 
+    /**
+     * Runs a crypto operation and reports any failure of it as a [DmCryptoException]. In the
+     * browser, WebCrypto rejects with a `DOMException`, which is not a Kotlin [Exception], so
+     * `catch (_: Exception)` alone would let it escape. Cancellation passes through.
+     */
+    private inline fun <T> cryptoOperation(message: String, block: () -> T): T = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: DeviceTrustException) {
+        throw error
+    } catch (error: Throwable) {
+        throw DmCryptoException(message, error)
+    }
+
     internal suspend fun verify(device: DeviceKeys, payload: ByteArray, signature: String): Boolean = try {
-        ecdsa.publicKeyDecoder(EC.Curve.P256)
-            .decodeFromByteArray(EC.PublicKey.Format.DER, decode(device.signingKey))
-            .signatureVerifier(SHA256, ECDSA.SignatureFormat.RAW)
-            .tryVerifySignature(payload, decode(signature))
-    } catch (_: Exception) {
+        cryptoOperation("The signature could not be checked.") {
+            ecdsa.publicKeyDecoder(EC.Curve.P256)
+                .decodeFromByteArray(EC.PublicKey.Format.DER, decode(device.signingKey))
+                .signatureVerifier(SHA256, ECDSA.SignatureFormat.RAW)
+                .tryVerifySignature(payload, decode(signature))
+        }
+    } catch (_: DmCryptoException) {
         false
     }
 
@@ -117,22 +135,23 @@ object DmCrypto {
             throw RecoveryFileException("This is not a recovery key file.")
         }
         if (file.format != RecoveryFile.FORMAT || file.version != 1) throw RecoveryFileException("This is not a recovery key file.")
-        try {
-            val decryption = rsa.privateKeyDecoder(SHA256).decodeFromByteArray(RSA.PrivateKey.Format.DER, decode(file.encryptionPrivateKey))
-            val signing = ecdsa.privateKeyDecoder(EC.Curve.P256).decodeFromByteArray(EC.PrivateKey.Format.DER, decode(file.signingPrivateKey))
-            val publicEncryption = rsa.publicKeyDecoder(SHA256).decodeFromByteArray(RSA.PublicKey.Format.DER, decode(file.encryptionKey))
-            val keys = SimpleDeviceKeys(file.deviceId, file.userId, file.encryptionKey, file.signingKey)
-            val device = LocalDevice(keys, file.proof, decryption, signing)
-            val probe = CryptoRand.Default.nextBytes(ByteArray(32))
-            val echoed = decryption.decryptor().decrypt(publicEncryption.encryptor().encrypt(probe))
-            if (!verify(keys, deviceProof(keys), file.proof) || !echoed.contentEquals(probe) || !verify(keys, probe, sign(device, probe)))
-                throw RecoveryFileException("This recovery key file is damaged.")
-            return device
-        } catch (error: RecoveryFileException) {
-            throw error
-        } catch (_: Exception) {
-            throw RecoveryFileException("This recovery key file is damaged.")
+        val damaged = "This recovery key file is damaged."
+        val keys = SimpleDeviceKeys(file.deviceId, file.userId, file.encryptionKey, file.signingKey)
+        val (device, consistent) = try {
+            cryptoOperation(damaged) {
+                val decryption = rsa.privateKeyDecoder(SHA256).decodeFromByteArray(RSA.PrivateKey.Format.DER, decode(file.encryptionPrivateKey))
+                val signing = ecdsa.privateKeyDecoder(EC.Curve.P256).decodeFromByteArray(EC.PrivateKey.Format.DER, decode(file.signingPrivateKey))
+                val publicEncryption = rsa.publicKeyDecoder(SHA256).decodeFromByteArray(RSA.PublicKey.Format.DER, decode(file.encryptionKey))
+                val device = LocalDevice(keys, file.proof, decryption, signing)
+                val probe = CryptoRand.Default.nextBytes(ByteArray(32))
+                val echoed = decryption.decryptor().decrypt(publicEncryption.encryptor().encrypt(probe))
+                device to (verify(keys, deviceProof(keys), file.proof) && echoed.contentEquals(probe) && verify(keys, probe, sign(device, probe)))
+            }
+        } catch (_: DmCryptoException) {
+            throw RecoveryFileException(damaged)
         }
+        if (!consistent) throw RecoveryFileException(damaged)
+        return device
     }
 
     suspend fun signApproval(actor: LocalDevice, target: DeviceKeys): String = sign(actor, approvalProof(actor.id, target))
@@ -261,13 +280,15 @@ object DmCrypto {
         val context = messageContext(conversationId, sender.userId, message.id, message.senderDeviceId, message.version)
         if (!verify(sender, messageProof(context, message.iv, message.ciphertext), message.signature))
             throw DeviceTrustException("The message signature could not be verified.")
-        val rawKey = recipient.decryption.decryptor().decrypt(decode(envelope), envelopeLabel(context, recipient.id))
-        try {
-            val key = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, rawKey)
-            return key.cipher().decryptWithIv(decode(message.iv), decode(message.ciphertext), transcript("ysocial.dm.body", *context))
-                .decodeToString(throwOnInvalidSequence = true)
-        } finally {
-            rawKey.fill(0)
+        return cryptoOperation("The message could not be decrypted.") {
+            val rawKey = recipient.decryption.decryptor().decrypt(decode(envelope), envelopeLabel(context, recipient.id))
+            try {
+                val key = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, rawKey)
+                key.cipher().decryptWithIv(decode(message.iv), decode(message.ciphertext), transcript("ysocial.dm.body", *context))
+                    .decodeToString(throwOnInvalidSequence = true)
+            } finally {
+                rawKey.fill(0)
+            }
         }
     }
 
@@ -279,12 +300,14 @@ object DmCrypto {
         if (message.version != VERSION || target.userId != actor.userId || target.id == actor.id)
             throw DeviceTrustException("The message could not be shared with this device.")
         val context = messageContext(message.conversationId, message.senderId, message.id, message.senderDeviceId, message.version)
-        val rawKey = actor.decryption.decryptor().decrypt(decode(message.envelope), envelopeLabel(context, actor.id))
-        try {
-            val encryptionKey = rsa.publicKeyDecoder(SHA256).decodeFromByteArray(RSA.PublicKey.Format.DER, decode(target.encryptionKey))
-            return encode(encryptionKey.encryptor().encrypt(rawKey, envelopeLabel(context, target.id)))
-        } finally {
-            rawKey.fill(0)
+        return cryptoOperation("The message could not be shared with this device.") {
+            val rawKey = actor.decryption.decryptor().decrypt(decode(message.envelope), envelopeLabel(context, actor.id))
+            try {
+                val encryptionKey = rsa.publicKeyDecoder(SHA256).decodeFromByteArray(RSA.PublicKey.Format.DER, decode(target.encryptionKey))
+                encode(encryptionKey.encryptor().encrypt(rawKey, envelopeLabel(context, target.id)))
+            } finally {
+                rawKey.fill(0)
+            }
         }
     }
 
@@ -314,14 +337,16 @@ object DmCrypto {
         }
     }
 
-    suspend fun decryptFile(data: ByteArray, key: String, iv: String, binding: ByteArray? = null): ByteArray {
-        val rawKey = decode(key)
-        try {
-            return aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, rawKey).cipher().decryptWithIv(decode(iv), data, binding)
-        } finally {
-            rawKey.fill(0)
+    /** Opens an attachment from [encryptFile]. Throws [DmCryptoException] if it was altered or the key is wrong. */
+    suspend fun decryptFile(data: ByteArray, key: String, iv: String, binding: ByteArray? = null): ByteArray =
+        cryptoOperation("The file could not be decrypted.") {
+            val rawKey = decode(key)
+            try {
+                aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, rawKey).cipher().decryptWithIv(decode(iv), data, binding)
+            } finally {
+                rawKey.fill(0)
+            }
         }
-    }
 
     private val recoveryJson = Json {
         prettyPrint = true
@@ -336,3 +361,6 @@ object DmCrypto {
 class DeviceTrustException(message: String) : Exception(message)
 
 class RecoveryFileException(message: String) : Exception(message)
+
+/** A crypto operation failed: a message or file that was altered, a wrong key, or malformed key data. */
+class DmCryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)

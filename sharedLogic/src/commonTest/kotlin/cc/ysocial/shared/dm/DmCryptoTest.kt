@@ -50,7 +50,7 @@ class DmCryptoTest {
             DmCrypto.decryptMessage(string("conversationId"), peer, sender, addressed.copy(ciphertext = addressed.ciphertext.reversed()))
         }
         val other = message.copy(envelope = envelopes.entries.first { it.key != peer.id }.value.jsonPrimitive.content)
-        assertFailsWith<Exception> { DmCrypto.decryptMessage(string("conversationId"), peer, sender, other) }
+        assertFailsWith<DmCryptoException> { DmCrypto.decryptMessage(string("conversationId"), peer, sender, other) }
     }
 
     @Test

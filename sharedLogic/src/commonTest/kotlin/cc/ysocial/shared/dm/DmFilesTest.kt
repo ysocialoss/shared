@@ -32,7 +32,7 @@ class DmFilesTest {
     fun aFileOnlyOpensUnderItsOwnBinding() = runTest {
         val encrypted = DmCrypto.encryptFile("secret".encodeToByteArray(), DmCrypto.fileBinding(conversation, attachment))
         assertEquals("secret", DmCrypto.decryptFile(encrypted.data, encrypted.key, encrypted.iv, DmCrypto.fileBinding(conversation, attachment)).decodeToString())
-        assertFailsWith<Exception> {
+        assertFailsWith<DmCryptoException> {
             DmCrypto.decryptFile(encrypted.data, encrypted.key, encrypted.iv, DmCrypto.fileBinding(conversation, conversation))
         }
     }
