@@ -84,6 +84,8 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+            // RSA-OAEP with a label (DM key envelopes): Apple's Security framework can't do it.
+            implementation(libs.cryptography.provider.openssl3.prebuilt)
         }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)

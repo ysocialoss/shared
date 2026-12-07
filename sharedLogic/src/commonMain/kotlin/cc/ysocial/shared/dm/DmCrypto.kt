@@ -37,7 +37,7 @@ object DmCrypto {
     const val MESSAGE_BYTE_LIMIT = 4000
 
     private val provider = CryptographyProvider.Default
-    private val rsa get() = provider.get(RSA.OAEP)
+    private val rsa get() = rsaProvider.get(RSA.OAEP)
     private val ecdsa get() = provider.get(ECDSA)
     private val aes get() = provider.get(AES.GCM)
 
