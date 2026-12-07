@@ -70,7 +70,7 @@ class DmSocket(
             try {
                 client.webSocket(urlString = url) {
                     // Drop what was queued while offline: typing is only meaningful now.
-                    while (pending.tryReceive().isSuccess) Unit
+                    while (pending.tryReceive().isSuccess) { }
                     val sender = launch { for (text in pending) send(Frame.Text(text)) }
                     try {
                         for (frame in incoming) {
