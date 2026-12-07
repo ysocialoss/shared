@@ -8,10 +8,13 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.sse.SSE
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.HttpRequest
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.coroutines.cancellation.CancellationException
@@ -72,6 +75,9 @@ object HttpClientFactory {
             if (auth is SessionAuth.Token) install(bearerTokenPlugin(auth.store))
 
             install(HttpTimeout)
+            // Realtime: the feed stream (LiveFeed) and the DM socket (DmSocket).
+            install(SSE)
+            install(WebSockets) { pingIntervalMillis = WEBSOCKET_PING_MS }
             installPlatformDefaults()
 
             // Before HttpRequestRetry, so it wraps every attempt of a request.
@@ -92,7 +98,10 @@ object HttpClientFactory {
 
             HttpResponseValidator {
                 validateResponse { response ->
-                    if (response.status.isSuccess()) return@validateResponse
+                    // 101 is the WebSocket handshake (DmSocket) succeeding.
+                    if (response.status.isSuccess() || response.status == HttpStatusCode.SwitchingProtocols) {
+                        return@validateResponse
+                    }
                     val code = runCatching { json.decodeFromString<ApiErrorBody>(response.bodyAsText()).error }
                         .getOrDefault(ApiError.UNEXPECTED_RESPONSE)
                     throw ApiError(response.status.value, code, response.call.request.endpoint())
@@ -122,3 +131,5 @@ object HttpClientFactory {
 
     private fun HttpRequest.endpoint() = "${method.value} ${url.encodedPath}"
 }
+
+private const val WEBSOCKET_PING_MS = 25_000L

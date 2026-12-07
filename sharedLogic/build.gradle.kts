@@ -18,15 +18,23 @@ kotlin {
             .orElse(false)
     }
     val xcf = XCFramework("SharedLogic")
+    // cryptography-kotlin's CryptoKit provider (used for AES-GCM) links Swift's compatibility
+    // libraries from a hardcoded /Applications/Xcode.app path. Add the selected Xcode's path so
+    // linking works wherever Xcode is installed (e.g. Xcode_27.2.app on CI).
+    val macHost = System.getProperty("os.name").startsWith("Mac")
+    val swiftLibraries = providers.exec { commandLine("xcode-select", "-p") }
+        .standardOutput.asText
+        .map { "${it.trim()}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift" }
     listOf(
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach { iosTarget ->
+        iosArm64() to "iphoneos",
+        iosSimulatorArm64() to "iphonesimulator",
+    ).forEach { (iosTarget, swiftPlatform) ->
         iosTarget.binaries.framework {
             baseName = "SharedLogic"
             isStatic = true
             xcf.add(this)
         }
+        if (macHost) iosTarget.binaries.all { linkerOpts("-L${swiftLibraries.get()}/$swiftPlatform") }
     }
     js {
         outputModuleName = "sharedLogic"
@@ -63,6 +71,8 @@ kotlin {
             implementation(libs.ktor.serialization.kotlinxJson)
             implementation(libs.kotlincrypto.hash.sha2)
             implementation(libs.kotlincrypto.random)
+            implementation(libs.cryptography.core)
+            implementation(libs.cryptography.provider.optimal)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -74,6 +84,8 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+            // RSA-OAEP with a label (DM key envelopes): Apple's Security framework can't do it.
+            implementation(libs.cryptography.provider.openssl3.prebuilt)
         }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)

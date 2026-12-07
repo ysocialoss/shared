@@ -91,4 +91,11 @@ class HttpClientFactoryTest {
 
         assertEquals(HttpStatusCode.NoContent, client.post("auth/terms").status)
     }
+
+    @Test
+    fun switchingProtocolsIsNotAnError() = runTest {
+        // The WebSocket handshake answers 101; the validator must let it through.
+        val client = HttpClientFactory.create("https://api.example.com", MockEngine { respond("", HttpStatusCode.SwitchingProtocols) })
+        assertEquals(HttpStatusCode.SwitchingProtocols, client.get("api/dms/live").status)
+    }
 }

@@ -1,0 +1,86 @@
+package cc.ysocial.shared.api
+
+import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.Post
+import cc.ysocial.shared.contract.PostStates
+import cc.ysocial.shared.contract.PostThread
+import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.network.decode
+import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.Serializable
+
+/**
+ * What a signed-in, approved account does with posts. Each call returns the post's state after
+ * it, so counts can be corrected to the server's. Writes are never retried automatically; liking
+ * and reposting are idempotent, so calling again is safe.
+ *
+ * Common failures: `ApiError(401, "sign_in_required")`, `ApiError(403, "approval_required")` on the
+ * waitlist, `ApiError(404, "post_not_found")`, and `429` when rate limited.
+ */
+class PostsApi(private val client: HttpClient) {
+
+    /** `PUT /api/posts/:id/like` */
+    suspend fun like(postId: String): LikeState = client.put(path(postId, "like")).decode()
+
+    /** `DELETE /api/posts/:id/like` */
+    suspend fun unlike(postId: String): LikeState = client.delete(path(postId, "like")).decode()
+
+    /** `PUT /api/posts/:id/repost`, visible to everyone. */
+    suspend fun repost(postId: String): RepostState =
+        client.put(path(postId, "repost")) {
+            contentType(ContentType.Application.Json)
+            setBody(RepostRequest(audience = "public"))
+        }.decode()
+
+    /** `DELETE /api/posts/:id/repost` */
+    suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")).decode()
+
+    /**
+     * `POST /api/posts/:id/replies` with text only. [content] is trimmed by the server and may be
+     * at most 2000 characters; an empty or invalid one fails with `ApiError(400, "invalid_content")`.
+     * Pass the same [clientId] (a UUID) when retrying so the reply isn't posted twice.
+     */
+    suspend fun reply(postId: String, content: String, clientId: String? = null): Post =
+        client.post(path(postId, "replies")) {
+            contentType(ContentType.Application.Json)
+            setBody(ReplyRequest(content, clientId))
+        }.decode<CreatedPost>().post
+
+    /**
+     * `GET /api/posts/:id/thread`: the post, the chain above it (root first) and every reply below
+     * it, up to 12 levels and 300 replies (then [PostThread.truncated]). Replies come shallowest
+     * first, then oldest first; build the tree from their `parentId`.
+     * Fails with `ApiError(404, "post_not_found")` when it was deleted or hidden.
+     */
+    suspend fun thread(postId: String): PostThread = client.get(path(postId, "thread")).decode()
+
+    /**
+     * `GET /api/posts/states`: the current version of up to 50 posts, e.g. after a live `change`
+     * event. Posts that were hidden or whose author was banned come back in [PostStates.hiddenIds];
+     * deleted ones are in neither list.
+     */
+    suspend fun states(ids: List<String>): PostStates {
+        require(ids.size in 1..50) { "states takes 1 to 50 ids" }
+        return client.get("api/posts/states") { parameter("ids", ids.joinToString(",")) }.decode()
+    }
+
+    private fun path(postId: String, action: String) = "api/posts/${postId.encodeURLPathPart()}/$action"
+}
+
+@Serializable
+private data class RepostRequest(val audience: String)
+
+@Serializable
+private data class ReplyRequest(val content: String, val clientId: String? = null)
+
+@Serializable
+private data class CreatedPost(val post: Post)
