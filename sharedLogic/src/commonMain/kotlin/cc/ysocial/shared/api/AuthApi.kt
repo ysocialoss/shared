@@ -5,7 +5,9 @@ import cc.ysocial.shared.contract.NavigationItem
 import cc.ysocial.shared.contract.OnboardResponse
 import cc.ysocial.shared.contract.Session
 import cc.ysocial.shared.contract.User
+import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.HttpClientFactory
+import cc.ysocial.shared.network.ReconnectPolicy
 import cc.ysocial.shared.network.SessionTokenStore
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
@@ -17,6 +19,7 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
@@ -36,6 +39,7 @@ import kotlinx.serialization.json.put
 class AuthApi(
     private val client: HttpClient,
     private val tokenStore: SessionTokenStore? = null,
+    private val reconnect: ReconnectPolicy = ReconnectPolicy(),
 ) {
 
     /** `GET /auth/me` */
@@ -101,6 +105,17 @@ class AuthApi(
             timeout { requestTimeoutMillis = SETTING_TIMEOUT_MS }
         }
     }
+
+    /**
+     * `GET /auth/approval/live` (server-sent events): watches a signed-in account that is still
+     * on the waitlist ([Session.Active.pendingApproval]).
+     *
+     * Sends [LiveEvent.Connected], [LiveEvent.Disconnected], [LiveEvent.Approval] (staff approved
+     * the account), [LiveEvent.Account] (e.g. banned) and [LiveEvent.Resync] (events may have been
+     * missed). 
+     */
+    fun approvalEvents(): Flow<LiveEvent> =
+        client.liveEvents("auth/approval/live", reconnect) { it.status == 401 || it.status == 403 }
 
     /** `POST /auth/logout`. */
     suspend fun logout() {
