@@ -2,6 +2,8 @@ package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.LikeState
 import cc.ysocial.shared.contract.Post
+import cc.ysocial.shared.contract.PostEdits
+import cc.ysocial.shared.contract.PostLinkPreviews
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
 import cc.ysocial.shared.contract.RepostState
@@ -45,6 +47,18 @@ class PostsApi(private val client: HttpClient) {
     suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")).decode()
 
     /**
+     * `POST /api/posts` with text only: a new top-level post. [content] is trimmed by the server
+     * and may be at most 2000 characters; an empty or invalid one fails with
+     * `ApiError(400, "invalid_content")`. Pass the same [clientId] (a UUID) when retrying so the
+     * post isn't created twice.
+     */
+    suspend fun create(content: String, clientId: String? = null): Post =
+        client.post("api/posts") {
+            contentType(ContentType.Application.Json)
+            setBody(TextPostRequest(content, clientId))
+        }.decode<CreatedPost>().post
+
+    /**
      * `POST /api/posts/:id/replies` with text only. [content] is trimmed by the server and may be
      * at most 2000 characters; an empty or invalid one fails with `ApiError(400, "invalid_content")`.
      * Pass the same [clientId] (a UUID) when retrying so the reply isn't posted twice.
@@ -52,7 +66,7 @@ class PostsApi(private val client: HttpClient) {
     suspend fun reply(postId: String, content: String, clientId: String? = null): Post =
         client.post(path(postId, "replies")) {
             contentType(ContentType.Application.Json)
-            setBody(ReplyRequest(content, clientId))
+            setBody(TextPostRequest(content, clientId))
         }.decode<CreatedPost>().post
 
     /**
@@ -73,6 +87,26 @@ class PostsApi(private val client: HttpClient) {
         return client.get("api/posts/states") { parameter("ids", ids.joinToString(",")) }.decode()
     }
 
+    /**
+     * `GET /api/posts/:id`: one post, e.g. to preview a link to it. Works signed out.
+     * Fails with `ApiError(404, "post_not_found")` when it was deleted or hidden.
+     */
+    suspend fun post(postId: String): Post =
+        client.get("api/posts/${postId.encodeURLPathPart()}").decode<SinglePost>().post
+
+    /** `GET /api/posts/:id/edits`: every version of the post's text, the current one first. */
+    suspend fun edits(postId: String): PostEdits = client.get(path(postId, "edits")).decode()
+
+    /**
+     * `GET /api/posts/:id/link-previews`: titles and a preview card for the website links in the
+     * post's text, four links per page from [offset]. Works signed out. Posts without website links
+     * get an empty result.
+     */
+    suspend fun linkPreviews(postId: String, offset: Int = 0): PostLinkPreviews {
+        require(offset >= 0) { "offset must not be negative" }
+        return client.get(path(postId, "link-previews")) { if (offset > 0) parameter("offset", offset) }.decode()
+    }
+
     private fun path(postId: String, action: String) = "api/posts/${postId.encodeURLPathPart()}/$action"
 }
 
@@ -80,7 +114,10 @@ class PostsApi(private val client: HttpClient) {
 private data class RepostRequest(val audience: String)
 
 @Serializable
-private data class ReplyRequest(val content: String, val clientId: String? = null)
+private data class TextPostRequest(val content: String, val clientId: String? = null)
 
 @Serializable
 private data class CreatedPost(val post: Post)
+
+@Serializable
+private data class SinglePost(val post: Post)

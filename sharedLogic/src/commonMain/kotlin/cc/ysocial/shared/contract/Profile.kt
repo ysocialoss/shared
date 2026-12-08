@@ -6,6 +6,7 @@ import cc.ysocial.shared.contract.serialization.LenientListSerializer
 import cc.ysocial.shared.contract.serialization.OrNullSerializer
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -41,6 +42,9 @@ data class Profile(
     val displayName: String,
     val avatarUrl: String? = null,
     val bannerUrl: String? = null,
+    /** The part of the banner image to show; null shows the whole image, centre-cropped to 3:1. */
+    @Serializable(with = BannerCropOrNullSerializer::class)
+    val bannerCrop: BannerCrop? = null,
     val bio: String = "",
     val pronouns: String = "",
     val followerCount: Int = 0,
@@ -59,21 +63,53 @@ data class Profile(
     val createdAtMillis: Long get() = Instant.parse(createdAt).toEpochMilliseconds()
 }
 
-/** A post as shown in feeds and on profiles. Only the fields the clients use so far. */
+/**
+ * A post as shown in feeds and on profiles. [content] may be empty when the post has an
+ * attachment ([images], [gif], [voice], [song], [poll], [quote] or [voiceChat]).
+ */
 @Serializable
 data class Post(
     val id: String,
     val author: User,
     val content: String = "",
     val createdAt: String,
+    /** Set when the text was edited after posting. ISO 8601. */
+    val editedAt: String? = null,
     /** The post this one replies to, if any. */
     val parentId: String? = null,
+    /** Who [parentId] is by; null for top-level posts and when the parent is hidden. */
+    @Serializable(with = ReplyToOrNullSerializer::class)
+    val replyTo: ReplyTo? = null,
     val likes: Int = 0,
     val replies: Int = 0,
     val reposts: Int = 0,
+    /** How many visible posts quote this one. */
+    val quotes: Int = 0,
     /** Whether the viewer has liked / reposted it. */
     val liked: Boolean = false,
     val reposted: Boolean = false,
+    val imageIds: List<String> = emptyList(),
+    @SerialName("images")
+    @Serializable(with = PostImageListSerializer::class)
+    val imageDetails: List<PostImage> = emptyList(),
+    @Serializable(with = PostGifOrNullSerializer::class)
+    val gif: PostGif? = null,
+    @Serializable(with = PostVoiceOrNullSerializer::class)
+    val voice: PostVoice? = null,
+    @Serializable(with = PostSongOrNullSerializer::class)
+    val song: PostSong? = null,
+    @Serializable(with = PostPollOrNullSerializer::class)
+    val poll: PostPoll? = null,
+    /** Set on quote posts, even when the quoted post is gone. */
+    @Serializable(with = PostQuoteOrNullSerializer::class)
+    val quote: PostQuote? = null,
+    /** Set when the post is a voice chat; its [content] is the chat's title. */
+    @Serializable(with = PostVoiceChatOrNullSerializer::class)
+    val voiceChat: PostVoiceChat? = null,
+    @Serializable(with = PostMentionListSerializer::class)
+    val mentions: List<PostMention> = emptyList(),
+    /** The `#topics` the server counted for this post, lowercase. Others in the text stay plain. */
+    val topics: List<String> = emptyList(),
 ) {
     init {
         requireIsoTime(createdAt, "Post.createdAt")
@@ -81,6 +117,12 @@ data class Post(
 
     /** When the post was written, in milliseconds since the epoch. */
     val createdAtMillis: Long get() = Instant.parse(createdAt).toEpochMilliseconds()
+
+    /** When the text was last edited, in milliseconds since the epoch, or null if never. */
+    val editedAtMillis: Long? get() = editedAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+
+    /** The attached images, in order, with their size and placeholder where known. */
+    val images: List<PostImage> get() = attachedImages(imageIds, imageDetails)
 }
 
 /** A reply and the visible posts above it, from the thread's root down to the direct parent. */
@@ -101,11 +143,32 @@ data class RepostContext(val by: User, val others: Int = 0)
 private fun requireIsoTime(value: String, field: String) =
     require(runCatching { Instant.parse(value) }.isSuccess) { "$field must be ISO 8601, was '$value'" }
 
+internal object BannerCropOrNullSerializer : OrNullSerializer<BannerCrop>(BannerCrop.serializer())
+
 internal object PostListSerializer : LenientListSerializer<Post>(Post.serializer())
 
 internal object PostOrNullSerializer : OrNullSerializer<Post>(Post.serializer())
 
 internal object ReplyThreadListSerializer : LenientListSerializer<ReplyThread>(ReplyThread.serializer())
+
+/** One version of a post's text, newest first in [PostEdits]. */
+@Serializable
+data class PostVersion(val content: String, val at: String) {
+    init {
+        requireIsoTime(at, "PostVersion.at")
+    }
+
+    val atMillis: Long get() = Instant.parse(at).toEpochMilliseconds()
+}
+
+/** Response of `GET /api/posts/:id/edits`: the current text first, then each earlier one. */
+@Serializable
+data class PostEdits(
+    @Serializable(with = PostVersionListSerializer::class)
+    val versions: List<PostVersion> = emptyList(),
+)
+
+internal object PostVersionListSerializer : LenientListSerializer<PostVersion>(PostVersion.serializer())
 
 /** A post's likes after liking or unliking it. */
 @Serializable

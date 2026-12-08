@@ -71,6 +71,25 @@ class PostsApiTest {
     }
 
     @Test
+    fun createSendsTextAndReturnsThePost() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Post, request.method)
+            assertEquals("/api/posts", request.url.encodedPath)
+            assertEquals("""{"content":"Hello","clientId":"c1"}""", request.body.toByteArray().decodeToString())
+            respond(
+                """{"post": {"id": "n1", "parentId": null, "content": "Hello", "createdAt": "2026-12-07T18:00:00.000Z",
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}},
+                    "serverNow": "2026-12-07T18:00:00.000Z"}""",
+                HttpStatusCode.Created,
+                jsonHeaders,
+            )
+        }
+        val post = api.create("Hello", clientId = "c1")
+        assertEquals("n1", post.id)
+        assertEquals(null, post.parentId)
+    }
+
+    @Test
     fun statesAsksForTheIdsAndSplitsHiddenOnes() = runTest {
         val api = api { request ->
             assertEquals("https://api.example.com/api/posts/states?ids=p1%2Cp2", request.url.toString())
@@ -115,5 +134,28 @@ class PostsApiTest {
         }
         assertEquals(503, assertFailsWith<ApiError> { api.like("p1") }.status)
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun linkPreviewsPageByOffset() = runTest {
+        val urls = mutableListOf<String>()
+        val api = api { request ->
+            urls += request.url.toString()
+            respond(
+                """{"nextOffset": 4, "links": [{"href": "https://example.com/", "title": "Example", "iconKey": "k1"}, {"title": 1}],
+                    "previews": [{"href": "https://example.com/", "title": "Example", "siteName": "Example", "imageKey": "k1", "iconKey": "k1"}]}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val first = api.linkPreviews("p1")
+        assertEquals("Example", first.links.single().title)
+        assertEquals("k1", first.previews.single().imageKey)
+        assertEquals(4, first.nextOffset)
+        api.linkPreviews("p1", offset = 4)
+        assertEquals(
+            listOf("https://api.example.com/api/posts/p1/link-previews", "https://api.example.com/api/posts/p1/link-previews?offset=4"),
+            urls,
+        )
     }
 }

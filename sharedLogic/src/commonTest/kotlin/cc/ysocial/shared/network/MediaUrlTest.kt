@@ -31,4 +31,19 @@ class MediaUrlTest {
         assertEquals("https://media.example/a.gif", MediaUrl.gif("https://api.example", "https://media.example/a.gif"))
         assertEquals(null, MediaUrl.gif("https://api.example", "http://static.klipy.com/a.gif"))
     }
+
+    @Test
+    fun postMediaPaths() {
+        assertEquals("https://ysocial.cc/api/post-images/i%201", MediaUrl.postImage(base, "i 1"))
+        assertEquals("https://ysocial.cc/api/songs/42/preview", MediaUrl.songPreview(base, 42))
+        assertEquals("https://ysocial.cc/api/posts/p1/link-preview-image/k", MediaUrl.linkPreviewImage(base, "p1", "k"))
+        assertEquals("https://ysocial.cc/api/posts/p1/link-preview-icon/k", MediaUrl.linkPreviewIcon(base, "p1", "k"))
+    }
+
+    @Test
+    fun songCoversUseAServedSize() {
+        assertEquals("https://ysocial.cc/api/songs/covers/abc?size=120", MediaUrl.songCover(base, "abc", 100))
+        assertEquals("https://ysocial.cc/api/songs/covers/abc?size=500", MediaUrl.songCover(base, "abc", 2000))
+        assertNull(MediaUrl.songCover(base, null))
+    }
 }
