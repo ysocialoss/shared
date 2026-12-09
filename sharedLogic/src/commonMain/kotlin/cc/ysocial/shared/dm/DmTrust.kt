@@ -29,8 +29,8 @@ data class RootStatus(val known: IdentityPin?, val code: String, val trusted: Bo
  * The local half of DM trust:
  *
  * - This device's keys.
- * - Security codes pinned on first use per contact; a different code later blocks sending until
- *   the user confirms it ([confirmRoot]).
+ * - Security codes pinned on first use per contact. A contact's new code is accepted on its own
+ *   ([acceptRoot]) and the chat shows a note; only a code they had before stays untrusted.
  * - The peer of each direct chat, pinned on first use.
  * - Devices seen removed, which must never come back.
  */
@@ -90,6 +90,24 @@ class DmTrust(private val store: DmStore) {
         if (status.known != null || !allowFirstUse) return@withLock false
         store.put(identityKey(ownerId, root.userId), json.encodeToString(IdentityPin.serializer(), IdentityPin(status.code)))
         true
+    }
+
+    /**
+     * Whether [root] can be trusted, pinning it if it's new: on first use, or when the contact's
+     * code changed (the old one is kept so their old messages still open). The chat shows that the
+     * code changed. A code that was replaced before is refused since it can only come back by
+     * replaying old keys.
+     */
+    suspend fun acceptRoot(ownerId: String, root: DeviceKeys): Boolean {
+        if (trustedRoot(ownerId, root, true)) return true
+        val status = rootStatus(ownerId, root)
+        if (status.known?.previous?.contains(status.code) == true) return false
+        return try {
+            confirmRoot(ownerId, root, status.known?.current)
+            true
+        } catch (_: DeviceTrustException) {
+            rootStatus(ownerId, root).trusted
+        }
     }
 
     /**

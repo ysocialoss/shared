@@ -151,14 +151,19 @@ data class NotificationPreview(
 @Serializable
 data class PreviewAuthor(val displayName: String, val handle: String)
 
-/** A group event written by the server; it shares the message sequence but has no ciphertext. */
+/** A chat event written by the server; it shares the message sequence but has no ciphertext. */
 @Serializable
 data class SystemEvent(
     val type: String,
     val actorId: String,
     val targetIds: List<String> = emptyList(),
     val name: String? = null,
-)
+) {
+    companion object {
+        /** [actorId] reset their chat identity: their security code changed. Never shown to them. */
+        const val IDENTITY_CHANGED = "identity_changed"
+    }
+}
 
 @Serializable
 data class Reaction(val userId: String, val emoji: String)
