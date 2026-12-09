@@ -1,5 +1,6 @@
 package cc.ysocial.shared.api
 
+import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.ReconnectPolicy
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.retry
@@ -38,7 +39,7 @@ sealed interface LiveEvent {
     /** The viewer's account changed, e.g. banned or settings: read the session again. */
     data object Account : LiveEvent
 
-    /** The viewer was approved and may now post. */
+    /** The viewer was approved and may now post. Only sent by [AuthApi.approvalEvents]. */
     data object Approval : LiveEvent
 
     /** The waitlist changed (staff views). */
@@ -58,39 +59,59 @@ class LiveFeed(
      * Connects while collected and reconnects after errors, with backoff. Cancel the collection
      * to close the stream (e.g. when the app goes to the background).
      */
-    fun events(): Flow<LiveEvent> = channelFlow {
-        var failures = 0
-        var connectedBefore = false
-        while (true) {
-            var cause: Throwable? = null
-            try {
-                client.sse(
-                    urlString = "api/live",
-                    request = {
-                        // Reconnecting is done here, with its own backoff, and the stream has no end.
-                        retry { noRetry() }
-                        timeout { requestTimeoutMillis = Long.MAX_VALUE }
-                    },
-                ) {
-                    failures = 0
-                    send(LiveEvent.Connected)
-                    if (connectedBefore) send(LiveEvent.Resync)
-                    connectedBefore = true
-                    incoming.collect { event -> parseLiveEvent(event.event, event.data)?.let { send(it) } }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                // Network errors, 503 live_unavailable, a dropped stream: all reconnect.
-                cause = error
-            }
-            send(LiveEvent.Disconnected(cause))
-            delay(reconnect.delayFor(failures++))
-        }
-        @Suppress("UNREACHABLE_CODE")
-        awaitClose()
-    }
+    fun events(): Flow<LiveEvent> = client.liveEvents("api/live", reconnect)
 }
+
+/**
+ * Collects the server-sent events at [path], reconnecting with [reconnect]'s backoff after network
+ * errors, `503 live_unavailable` and dropped streams. When [isFinal] says an error won't go away by
+ * connecting again, the flow sends [LiveEvent.Disconnected] and then fails with that [ApiError].
+ */
+internal fun HttpClient.liveEvents(
+    path: String,
+    reconnect: ReconnectPolicy,
+    isFinal: (ApiError) -> Boolean = { false },
+): Flow<LiveEvent> = channelFlow {
+    var failures = 0
+    var connectedBefore = false
+    while (true) {
+        var cause: Throwable? = null
+        try {
+            sse(
+                urlString = path,
+                request = {
+                    // Reconnecting is done here, with its own backoff, and the stream has no end.
+                    retry { noRetry() }
+                    timeout { requestTimeoutMillis = Long.MAX_VALUE }
+                },
+            ) {
+                failures = 0
+                send(LiveEvent.Connected)
+                if (connectedBefore) send(LiveEvent.Resync)
+                connectedBefore = true
+                incoming.collect { event -> parseLiveEvent(event.event, event.data)?.let { send(it) } }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            cause = error
+        }
+        send(LiveEvent.Disconnected(cause))
+        val final = cause?.apiError()?.takeIf(isFinal)
+        if (final != null) {
+            // Not thrown: closing lets the collector receive Disconnected first, then fails it.
+            close(final)
+            return@channelFlow
+        }
+        delay(reconnect.delayFor(failures++))
+    }
+    @Suppress("UNREACHABLE_CODE")
+    awaitClose()
+}
+
+/** The [ApiError] behind this failure: Ktor's SSE plugin may wrap the one the response validator throws. */
+internal fun Throwable.apiError(): ApiError? =
+    generateSequence(this) { it.cause?.takeIf { cause -> cause !== it } }.firstOrNull { it is ApiError } as ApiError?
 
 private val liveJson = Json { ignoreUnknownKeys = true }
 
