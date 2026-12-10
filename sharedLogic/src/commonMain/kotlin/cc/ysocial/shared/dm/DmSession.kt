@@ -52,7 +52,7 @@ data class DmPerson(
     val member: DmMember,
     val directory: VerifiedDirectory?,
     val trusted: Boolean,
-    /** Set when their security code differs from the one this app pinned. */
+    /** Set when their security code can't be trusted: it went back to one replaced before. */
     val changedIdentity: RootStatus?,
 )
 
@@ -79,7 +79,7 @@ data class ConversationContext(
 ) {
     val others: List<DmMember> get() = people.map { it.member }
 
-    /** The first person whose security code changed, else the first other member. */
+    /** The first person whose security code can't be trusted, else the first other member. */
     val focus: DmPerson? get() = people.firstOrNull { it.changedIdentity != null } ?: people.firstOrNull()
 
     val peer: DmMember get() = focus?.member ?: self
@@ -199,14 +199,14 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             throw DeviceTrustException("The conversation participants could not be verified.")
         val people = others.map { member ->
             val directory = DmCrypto.verifyDirectory(member.id, response.devices)
-            val trusted = directory != null && trust.trustedRoot(self.id, directory.root, true)
+            val trusted = directory != null && trust.acceptRoot(self.id, directory.root)
             if (directory != null && trusted) trust.rememberRemovals(self.id, directory)
             val changed = if (directory != null && !trusted) trust.rootStatus(self.id, directory.root) else null
             DmPerson(member, directory, trusted, changed)
         }
         val departed = response.former.map { person ->
             val directory = DmCrypto.verifyDirectory(person.id, response.devices)
-            directory to (directory != null && trust.trustedRoot(self.id, directory.root, true))
+            directory to (directory != null && trust.acceptRoot(self.id, directory.root))
         }
         val senderKeys = mutableMapOf<String, DeviceKeys>()
         senderKeys.putAll(own.verified)
@@ -234,13 +234,6 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             peerOptedOut = response.peerOptedOut,
             senderKeys = senderKeys,
         )
-    }
-
-    /** Accepts the new security code of [context]'s focused person after the user compared it. */
-    suspend fun confirmPeer(context: ConversationContext) {
-        val person = context.focus ?: return
-        val root = person.directory?.root ?: return
-        trust.confirmRoot(userId, root, person.changedIdentity?.known?.current)
     }
 
     /** Decrypts what this device can; the rest come back with a null payload. */
@@ -276,8 +269,8 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             val context = context(conversationId, device)
             if (context.focus?.changedIdentity != null)
                 throw DeviceTrustException(
-                    if (context.isGroup) "Verify @${context.peer.handle}'s new security code before sending."
-                    else "Verify the contact's new security code before sending.",
+                    if (context.isGroup) "@${context.peer.handle}'s security code could not be verified."
+                    else "The contact's security code could not be verified.",
                 )
             if (!context.isGroup && context.unreachable.isNotEmpty())
                 throw DeviceTrustException("The other person needs to open Messages before you can write to them.")
@@ -382,7 +375,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
     /** Re-encrypts [payload] under the same message id: an edit. */
     suspend fun edit(conversationId: String, device: LocalDevice, messageId: String, payload: String) {
         val context = context(conversationId, device)
-        if (context.focus?.changedIdentity != null) throw DeviceTrustException("Verify the contact's new security code first.")
+        if (context.focus?.changedIdentity != null) throw DeviceTrustException("The contact's security code could not be verified.")
         val body = DmCrypto.encryptMessage(conversationId, messageId, device, context.own.active + context.recipients, payload)
         try {
             api.edit(conversationId, body)
@@ -446,7 +439,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         val message = preview.message
         val directory = DmCrypto.verifyDirectory(message.senderId, preview.devices) ?: return null
         val sender = directory.verified[message.senderDeviceId] ?: return null
-        if (!trust.trustedRoot(userId, directory.root, false)) return null
+        if (!trust.acceptRoot(userId, directory.root)) return null
         val text = try {
             DmPayload.decode(DmCrypto.decryptMessage(preview.conversationId, device, sender, message))
         } catch (_: Exception) {

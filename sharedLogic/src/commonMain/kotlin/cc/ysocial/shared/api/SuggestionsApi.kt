@@ -1,0 +1,30 @@
+package cc.ysocial.shared.api
+
+import cc.ysocial.shared.contract.User
+import cc.ysocial.shared.network.decode
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import kotlinx.serialization.Serializable
+
+/** A topic and how many posts use it. [name] is lowercase, without `#`. */
+@Serializable
+data class TopicCount(val name: String, val count: Int)
+
+/** Autocomplete for the composer: `#topics` and `@mentions`. */
+class SuggestionsApi(private val client: HttpClient) {
+
+    /** `GET /api/topics?prefix=`: existing topics starting with [prefix] (lowercase, without `#`). */
+    suspend fun topics(prefix: String): List<TopicCount> =
+        client.get("api/topics") { parameter("prefix", prefix) }.decode<Topics>().topics
+
+    /** `GET /api/profiles/suggestions?q=`: up to three accounts whose handle contains [query], best matches first. */
+    suspend fun mentions(query: String): List<User> =
+        client.get("api/profiles/suggestions") { parameter("q", query) }.decode<Users>().users
+
+    @Serializable
+    private data class Topics(val topics: List<TopicCount> = emptyList())
+
+    @Serializable
+    private data class Users(val users: List<User> = emptyList())
+}
