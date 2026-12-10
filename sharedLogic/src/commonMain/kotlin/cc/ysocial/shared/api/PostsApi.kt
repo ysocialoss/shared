@@ -15,6 +15,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.plugins.timeout
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -56,6 +57,23 @@ class PostsApi(private val client: HttpClient) {
         client.post("api/posts") {
             contentType(ContentType.Application.Json)
             setBody(TextPostRequest(content, clientId))
+        }.decode<CreatedPost>().post
+
+    /**
+     * `POST /api/posts` with everything a post can carry: text, at most one of a GIF, voice
+     * message, song or poll, up to four images, and a quoted post. Tokens and ids come from the
+     * pickers and uploads ([GifItem.token], [VoicesApi], [SongsApi.select], [PostImagesApi]).
+     * See [cc.ysocial.shared.composer.PostComposer] for what makes a valid post. Pass the same
+     * [PostInput.clientId] (a UUID) when retrying so the post isn't created twice.
+     *
+     * Fails like [create], and with e.g. `ApiError(400, "invalid_gif_selection")` or
+     * `"invalid_voice_selection"` when a token expired.
+     */
+    suspend fun publish(input: PostInput): Post =
+        client.post("api/posts") {
+            contentType(ContentType.Application.Json)
+            setBody(input)
+            timeout { requestTimeoutMillis = if (input.voiceToken != null) 15_000 else 20_000 }
         }.decode<CreatedPost>().post
 
     /**
@@ -109,6 +127,27 @@ class PostsApi(private val client: HttpClient) {
 
     private fun path(postId: String, action: String) = "api/posts/${postId.encodeURLPathPart()}/$action"
 }
+
+/** A poll to attach to a post: a title (1-120 characters) and 2-6 distinct options (1-80 each). */
+@Serializable
+data class PollInput(
+    val title: String,
+    val options: List<String>,
+    val anonymous: Boolean = false,
+)
+
+/** What [PostsApi.publish] sends. Leave out what the post doesn't carry. */
+@Serializable
+data class PostInput(
+    val content: String,
+    val clientId: String? = null,
+    val gifToken: String? = null,
+    val voiceToken: String? = null,
+    val songId: Long? = null,
+    val attachmentIds: List<String> = emptyList(),
+    val poll: PollInput? = null,
+    val quotedPostId: String? = null,
+)
 
 @Serializable
 private data class RepostRequest(val audience: String)

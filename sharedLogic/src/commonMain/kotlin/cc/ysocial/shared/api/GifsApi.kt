@@ -8,7 +8,10 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 
-/** A GIF search result. Load [previewUrl] / [url] through [cc.ysocial.shared.network.MediaUrl.gif]. */
+/**
+ * A GIF search result. Load [previewUrl] / [url] through [cc.ysocial.shared.network.MediaUrl.gif].
+ * [token] attaches it to a post ([PostInput.gifToken]); it expires after a while.
+ */
 @Serializable
 data class GifItem(
     val id: String,
@@ -17,6 +20,7 @@ data class GifItem(
     val url: String,
     val width: Int? = null,
     val height: Int? = null,
+    val token: String = "",
 )
 
 @Serializable
