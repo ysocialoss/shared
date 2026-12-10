@@ -4,6 +4,8 @@ import cc.ysocial.shared.contract.ConnectionList
 import cc.ysocial.shared.contract.ConnectionsPage
 import cc.ysocial.shared.contract.FollowState
 import cc.ysocial.shared.contract.ProfilePage
+import cc.ysocial.shared.contract.ProfileTimelinePage
+import cc.ysocial.shared.contract.ProfileTimelineTab
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
@@ -27,6 +29,16 @@ class ProfilesApi(private val client: HttpClient) {
      */
     suspend fun connections(handle: String, list: ConnectionList, cursor: String? = null): ConnectionsPage =
         client.get(path(handle) + "/" + list.path) { cursor?.let { parameter("cursor", it) } }.decode()
+
+    /**
+     * `GET /api/profiles/:handle/timeline`: the next page of [tab], from the [cursor] in
+     * [ProfilePage.nextCursors]. Add it with [ProfilePage.plus].
+     */
+    suspend fun timeline(handle: String, tab: ProfileTimelineTab, cursor: String): ProfileTimelinePage =
+        client.get(path(handle) + "/timeline") {
+            parameter("tab", tab.path)
+            parameter("cursor", cursor)
+        }.decode()
 
     /** `PUT /api/profiles/:handle/follow`. Needs a signed-in, approved account. */
     suspend fun follow(handle: String): FollowState = client.put(path(handle) + "/follow").decode()

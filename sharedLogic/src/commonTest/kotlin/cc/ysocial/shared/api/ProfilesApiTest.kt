@@ -2,6 +2,7 @@ package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.BannerCrop
 import cc.ysocial.shared.contract.ConnectionList
+import cc.ysocial.shared.contract.ProfileTimelineTab
 import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.HttpClientFactory
 import cc.ysocial.shared.network.RetryPolicy
@@ -73,6 +74,45 @@ class ProfilesApiTest {
         assertEquals(true, page.posts.single().liked)
         assertEquals("p0", page.replies.single().parent?.id)
         assertEquals("ytest", page.repostedBy.getValue("q1").by.handle)
+    }
+
+    private fun profileJson(posts: String, cursors: String) = """
+        {"profile": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null, "bio": "",
+                     "followerCount": 0, "followingCount": 0, "bannerUrl": null, "bannerCrop": null,
+                     "createdAt": "2026-11-01T10:00:00.000Z"},
+         "isFollowing": false, "isFollowedBy": false, "posts": [$posts], "replies": [], "reposts": [],
+         "repostedBy": {}, "nextCursors": $cursors, "serverNow": "2026-12-07T16:45:18.882Z"}
+    """
+
+    @Test
+    fun timelineLoadsTheNextPageOfATab() = runTest {
+        val api = api { request ->
+            if (request.url.encodedPath.endsWith("/timeline")) {
+                assertEquals("https://api.example.com/api/profiles/ytest/timeline?tab=posts&cursor=c%3D1", request.url.toString())
+                respond(
+                    """{"posts": [${post("p2")}, ${post("p3")}], "replies": [], "reposts": [], "repostedBy": {}, "nextCursor": null}""",
+                    HttpStatusCode.OK,
+                    jsonHeaders,
+                )
+            } else {
+                respond(profileJson(post("p1") + "," + post("p2"), """{"posts": "c=1", "replies": null, "reposts": "r"}"""), HttpStatusCode.OK, jsonHeaders)
+            }
+        }
+
+        val first = api.profile("ytest")
+        assertEquals("c=1", first.nextCursor(ProfileTimelineTab.Posts))
+        assertNull(first.nextCursor(ProfileTimelineTab.Replies))
+        val cursor = first.nextCursor(ProfileTimelineTab.Posts)!!
+        val merged = first.plus(ProfileTimelineTab.Posts, api.timeline("ytest", ProfileTimelineTab.Posts, cursor))
+        assertEquals(listOf("p1", "p2", "p3"), merged.posts.map { it.id })
+        assertNull(merged.nextCursor(ProfileTimelineTab.Posts))
+        assertEquals("r", merged.nextCursor(ProfileTimelineTab.Reposts))
+    }
+
+    @Test
+    fun profileWithoutCursorsHasNoMorePages() = runTest {
+        val api = api { respond(profileJson(post("p1"), "null").replace(""", "nextCursors": null""", ""), HttpStatusCode.OK, jsonHeaders) }
+        assertNull(api.profile("ytest").nextCursor(ProfileTimelineTab.Posts))
     }
 
     @Test

@@ -32,6 +32,60 @@ data class ProfilePage(
     val reposts: List<Post> = emptyList(),
     /** Who reposted each post in [reposts], by post id. */
     val repostedBy: Map<String, RepostContext> = emptyMap(),
+    /** Where each tab's next page starts; null once a tab has no more. */
+    val nextCursors: ProfileCursors = ProfileCursors(),
+) {
+    /** Where [tab]'s next page starts, or null at its end. */
+    fun nextCursor(tab: ProfileTimelineTab): String? = when (tab) {
+        ProfileTimelineTab.Posts -> nextCursors.posts
+        ProfileTimelineTab.Replies -> nextCursors.replies
+        ProfileTimelineTab.Reposts -> nextCursors.reposts
+    }
+
+    /**
+     * This page with [page] of [tab] added after what's loaded, leaving out posts already there,
+     * and [tab]'s cursor moved on.
+     */
+    fun plus(tab: ProfileTimelineTab, page: ProfileTimelinePage): ProfilePage = when (tab) {
+        ProfileTimelineTab.Posts -> copy(
+            posts = appendUnique(posts, page.posts) { it.id },
+            nextCursors = nextCursors.copy(posts = page.nextCursor),
+        )
+        ProfileTimelineTab.Replies -> copy(
+            replies = appendUnique(replies, page.replies) { it.post.id },
+            nextCursors = nextCursors.copy(replies = page.nextCursor),
+        )
+        ProfileTimelineTab.Reposts -> copy(
+            reposts = appendUnique(reposts, page.reposts) { it.id },
+            repostedBy = repostedBy + page.repostedBy,
+            nextCursors = nextCursors.copy(reposts = page.nextCursor),
+        )
+    }
+
+    private fun <T> appendUnique(current: List<T>, incoming: List<T>, key: (T) -> String): List<T> {
+        val seen = current.mapTo(HashSet(), key)
+        return current + incoming.filter { seen.add(key(it)) }
+    }
+}
+
+/** Where each profile tab's next page starts, for `GET /api/profiles/:handle/timeline`. */
+@Serializable
+data class ProfileCursors(val posts: String? = null, val replies: String? = null, val reposts: String? = null)
+
+/** A profile tab that pages. */
+enum class ProfileTimelineTab(val path: String) { Posts("posts"), Replies("replies"), Reposts("reposts") }
+
+/** Response of `GET /api/profiles/:handle/timeline`: one more page of one tab. */
+@Serializable
+data class ProfileTimelinePage(
+    @Serializable(with = PostListSerializer::class)
+    val posts: List<Post> = emptyList(),
+    @Serializable(with = ReplyThreadListSerializer::class)
+    val replies: List<ReplyThread> = emptyList(),
+    @Serializable(with = PostListSerializer::class)
+    val reposts: List<Post> = emptyList(),
+    val repostedBy: Map<String, RepostContext> = emptyMap(),
+    val nextCursor: String? = null,
 )
 
 /** A public profile. Times are ISO 8601. */
