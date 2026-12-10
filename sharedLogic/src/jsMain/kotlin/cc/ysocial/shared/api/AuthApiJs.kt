@@ -6,16 +6,16 @@ import cc.ysocial.shared.network.HttpClientFactory
 import kotlin.js.JsName
 import kotlin.js.JsStatic
 import kotlin.js.Promise
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import web.abort.AbortSignal
 
 /**
  * [AuthApi] for JS/TypeScript, talking to the API at the page's own origin. Results are plain
- * objects in the API's JSON shape (see `WebInterop.kt`). Failures reject with an `ApiError`,
- * aborts with `signal.reason`.
+ * objects in the API's JSON shape (see `WebInterop.kt`). Request failures reject with an
+ * `ApiError`, aborts with `signal.reason`; a call used wrongly rejects with an
+ * `IllegalArgumentException` or `IllegalStateException`, and a plain object of the wrong shape
+ * with a `SerializationException`.
  */
 @JsExport
 @JsName("AuthApi")
@@ -52,18 +52,8 @@ class AuthApiJs private constructor() {
          * `"account"` or `"resync"`; read the session again on all but `"disconnected"`.
         **/
         @JsStatic
-        fun watchApproval(onEvent: (String) -> Unit, onError: ((Throwable) -> Unit)? = null): () -> Unit {
-            val job = scope.launch {
-                try {
-                    api.approvalEvents().collect { event -> approvalEventName(event)?.let(onEvent) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Throwable) {
-                    onError?.invoke(error)
-                }
-            }
-            return { job.cancel() }
-        }
+        fun watchApproval(onEvent: (String) -> Unit, onError: ((Throwable) -> Unit)? = null): () -> Unit =
+            scope.watch(api.approvalEvents(), { onEvent(it as String) }, onError, ::approvalEventName)
 
         /** [items] are navigation ids like `"feed"`; `null` restores the default navigation. */
         @JsStatic

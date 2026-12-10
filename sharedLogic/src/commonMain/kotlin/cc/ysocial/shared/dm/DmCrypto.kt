@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalUuidApi::class, DelicateCryptographyApi::class)
+@file:OptIn(ExperimentalUuidApi::class, DelicateCryptographyApi::class, ExperimentalJsExport::class)
 
 package cc.ysocial.shared.dm
 
@@ -12,6 +12,8 @@ import dev.whyoleg.cryptography.algorithms.RSA
 import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
+import kotlin.js.ExperimentalJsExport
+import kotlin.js.JsExport
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
@@ -358,9 +360,13 @@ object DmCrypto {
 }
 
 /** A device's verified identity or approval chain is wrong, or a pinned value changed. */
+@JsExport
 class DeviceTrustException(message: String) : Exception(message)
 
+/** A recovery key file can't be used; [message] is a sentence for the user. */
+@JsExport
 class RecoveryFileException(message: String) : Exception(message)
 
 /** A crypto operation failed: a message or file that was altered, a wrong key, or malformed key data. */
+@JsExport
 class DmCryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)
