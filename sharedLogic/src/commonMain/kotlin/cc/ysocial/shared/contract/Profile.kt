@@ -35,6 +35,17 @@ data class ProfilePage(
     /** Where each tab's next page starts; null once a tab has no more. */
     val nextCursors: ProfileCursors = ProfileCursors(),
 ) {
+    /**
+     * This page with the profile and follow state of [fresh], keeping the tabs as loaded, with any
+     * further pages: for when only the counts changed, e.g. after following someone.
+     */
+    fun withHeaderOf(fresh: ProfilePage): ProfilePage = copy(
+        profile = fresh.profile,
+        pinnedPost = fresh.pinnedPost,
+        isFollowing = fresh.isFollowing,
+        isFollowedBy = fresh.isFollowedBy,
+    )
+
     /** Where [tab]'s next page starts, or null at its end. */
     fun nextCursor(tab: ProfileTimelineTab): String? = when (tab) {
         ProfileTimelineTab.Posts -> nextCursors.posts

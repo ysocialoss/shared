@@ -107,6 +107,11 @@ class ProfilesApiTest {
         assertEquals(listOf("p1", "p2", "p3"), merged.posts.map { it.id })
         assertNull(merged.nextCursor(ProfileTimelineTab.Posts))
         assertEquals("r", merged.nextCursor(ProfileTimelineTab.Reposts))
+
+        val refreshed = merged.withHeaderOf(first.copy(isFollowing = true, profile = first.profile.copy(followerCount = 9)))
+        assertEquals(listOf("p1", "p2", "p3"), refreshed.posts.map { it.id })
+        assertEquals(9, refreshed.profile.followerCount)
+        assertEquals(true, refreshed.isFollowing)
     }
 
     @Test
