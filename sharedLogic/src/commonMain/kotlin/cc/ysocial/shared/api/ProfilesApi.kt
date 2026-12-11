@@ -3,6 +3,7 @@ package cc.ysocial.shared.api
 import cc.ysocial.shared.contract.ConnectionList
 import cc.ysocial.shared.contract.ConnectionsPage
 import cc.ysocial.shared.contract.FollowState
+import cc.ysocial.shared.contract.ProfileCard
 import cc.ysocial.shared.contract.ProfilePage
 import cc.ysocial.shared.contract.ProfileTimelinePage
 import cc.ysocial.shared.contract.ProfileTimelineTab
@@ -22,6 +23,12 @@ class ProfilesApi(private val client: HttpClient) {
      */
     suspend fun profile(handle: String): ProfilePage =
         client.get(path(handle)).decode<ProfilePage>()
+
+    /**
+     * `GET /api/profiles/:handle/card`: the profile without its tabs, e.g. for a link to it.
+     * Throws `ApiError(404, "profile_not_found")` for unknown handles.
+     */
+    suspend fun card(handle: String): ProfileCard = client.get(path(handle) + "/card").decode()
 
     /**
      * `GET /api/profiles/:handle/followers` or `.../following`: one page of up to 50 people, most

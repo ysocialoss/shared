@@ -174,3 +174,38 @@ private fun mdNodeToPlain(node: MdNode): dynamic = when (node) {
     is MdNode.Strike -> plainObject("type" to "strike", "children" to mdNodes(node.children))
     is MdNode.Spoiler -> plainObject("type" to "spoiler", "children" to mdNodes(node.children))
 }
+
+/**
+ * [MessageEmbeds] for JS/TypeScript: which links in a direct message get a card. `ownHosts`
+ * (`host` or `host:port`) default to this page's host.
+ */
+@JsExport
+@JsName("MessageEmbeds")
+class MessageEmbedsJs private constructor() {
+    companion object {
+        /** At most this many links per message are looked at, cards or not. */
+        @JsStatic
+        val MAX: Int = MessageEmbeds.MAX
+
+        /**
+         * The cards for [text]'s links, in order: `{ kind: "post", href, host, postId }`,
+         * `{ kind: "profile", href, host, handle }`, `{ kind: "youtube", href, host, videoId }`,
+         * or `{ kind: "image" | "website", href, host }`.
+         */
+        @JsStatic
+        fun of(text: String, ownHosts: Array<String>? = null): Array<dynamic> =
+            MessageEmbeds.of(text, hosts(ownHosts)).map(::embedToPlain).toTypedArray()
+
+        /** The message is nothing but one post or profile link: show only its card, not the text. */
+        @JsStatic
+        fun isOnlyCard(text: String, ownHosts: Array<String>? = null): Boolean = MessageEmbeds.isOnlyCard(text, hosts(ownHosts))
+    }
+}
+
+private fun embedToPlain(embed: MessageEmbed): dynamic = when (embed) {
+    is MessageEmbed.Post -> plainObject("kind" to "post", "href" to embed.href, "host" to embed.host, "postId" to embed.postId)
+    is MessageEmbed.Profile -> plainObject("kind" to "profile", "href" to embed.href, "host" to embed.host, "handle" to embed.handle)
+    is MessageEmbed.YouTube -> plainObject("kind" to "youtube", "href" to embed.href, "host" to embed.host, "videoId" to embed.videoId)
+    is MessageEmbed.Image -> plainObject("kind" to "image", "href" to embed.href, "host" to embed.host)
+    is MessageEmbed.Website -> plainObject("kind" to "website", "href" to embed.href, "host" to embed.host)
+}

@@ -460,6 +460,17 @@ class DmClientJs private constructor(val userId: String, store: dynamic) {
         @JsStatic
         val REQUEST_LIMIT: Int = DmSession.REQUEST_LIMIT
 
+        /**
+         * `recentContacts` from already loaded `Conversation[]` (e.g. the conversation list), so a
+         * share menu can show people right away. Returns `User[]`.
+         */
+        @JsStatic
+        fun recentContactsOf(conversations: dynamic, userId: String, limit: Int = 6): dynamic =
+            toPlain(
+                ListSerializer(User.serializer()),
+                DmSession.recentContacts(fromPlain(ListSerializer(Conversation.serializer()), conversations), userId, limit),
+            )
+
         /** A security code in groups of four, as shown to people. */
         @JsStatic
         fun formatCode(code: String): String = DmCrypto.formatCode(code)

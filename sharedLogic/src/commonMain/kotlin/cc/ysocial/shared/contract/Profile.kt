@@ -99,6 +99,16 @@ data class ProfileTimelinePage(
     val nextCursor: String? = null,
 )
 
+/** Response of `GET /api/profiles/:handle/card`: a profile without its tabs, e.g. for a link to it. */
+@Serializable
+data class ProfileCard(
+    val profile: Profile,
+    val isFollowing: Boolean = false,
+    val isFollowedBy: Boolean = false,
+    val isSelf: Boolean = false,
+    val signedIn: Boolean = false,
+)
+
 /** A public profile. Times are ISO 8601. */
 @Serializable
 data class Profile(

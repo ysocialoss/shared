@@ -3,6 +3,7 @@ package cc.ysocial.shared.api
 import cc.ysocial.shared.contract.ConnectionList
 import cc.ysocial.shared.contract.ConnectionsPage
 import cc.ysocial.shared.contract.FollowState
+import cc.ysocial.shared.contract.ProfileCard
 import cc.ysocial.shared.contract.ProfilePage
 import cc.ysocial.shared.contract.ProfileTimelinePage
 import cc.ysocial.shared.contract.ProfileTimelineTab
@@ -30,6 +31,14 @@ class ProfilesApiJs private constructor() {
         @JsStatic
         fun profile(handle: String, signal: AbortSignal? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(ProfilePage.serializer(), api.profile(handle)) }
+
+        /**
+         * Resolves to `{ profile, isFollowing, isFollowedBy, isSelf, signedIn }`: the profile
+         * without its tabs, e.g. for a link to it.
+         */
+        @JsStatic
+        fun card(handle: String, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(ProfileCard.serializer(), api.card(handle)) }
 
         /**
          * One page of up to 50 people; [list] is `"followers"` or `"following"`. Resolves to
