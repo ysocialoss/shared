@@ -12,6 +12,7 @@ import cc.ysocial.shared.api.toPlain
 import cc.ysocial.shared.api.uint8Array
 import cc.ysocial.shared.api.watch
 import cc.ysocial.shared.api.webClient
+import cc.ysocial.shared.contract.User
 import kotlin.js.JsName
 import kotlin.js.JsStatic
 import kotlin.js.Promise
@@ -189,6 +190,16 @@ class DmClientJs private constructor(val userId: String, store: dynamic) {
 
     /** Opens (or finds) the direct chat with [handle]. Resolves to its id. */
     fun open(handle: String): Promise<String> = promise { session.open(device, handle) }
+
+    /**
+     * People to share with: peers of direct chats the viewer can write to now, most recent first.
+     * Resolves to `User[]`.
+     */
+    fun recentContacts(limit: Int = 6, signal: AbortSignal? = null): Promise<dynamic> =
+        promise(signal) { toPlain(ListSerializer(User.serializer()), session.recentContacts(device, limit)) }
+
+    /** Opens the direct chat with [handle] and sends it [text], e.g. a shared link. Resolves to the chat's id. */
+    fun sendText(handle: String, text: String): Promise<String> = promise { session.sendText(device, handle, text) }
 
     /** Starts a group with up to 9 others, who are invited. Resolves to its id. */
     fun createGroup(handles: Array<String>, name: String? = null): Promise<String> =
@@ -444,6 +455,10 @@ class DmClientJs private constructor(val userId: String, store: dynamic) {
         /** The name to save a recovery key file under. */
         @JsStatic
         val RECOVERY_FILE_NAME: String = RecoveryKey.FILE_NAME
+
+        /** How many messages a chat request can hold before the other person accepts it. */
+        @JsStatic
+        val REQUEST_LIMIT: Int = DmSession.REQUEST_LIMIT
 
         /** A security code in groups of four, as shown to people. */
         @JsStatic

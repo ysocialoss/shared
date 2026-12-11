@@ -182,6 +182,25 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         return id
     }
 
+    /**
+     * People to share with: the peers of direct chats the viewer can write to now (accepted, or a
+     * request they sent that still has messages left), most recent first.
+     */
+    suspend fun recentContacts(device: LocalDevice, limit: Int = 6): List<User> =
+        conversations(device).mapNotNull { conversation ->
+            val canWrite = conversation.inviteStatus == InviteStatus.Accepted ||
+                (conversation.inviteStatus == InviteStatus.Pending && conversation.invitedBy == userId &&
+                    conversation.requestSent < REQUEST_LIMIT)
+            conversation.peer.takeIf { !conversation.isGroup && canWrite }
+        }.take(limit)
+
+    /** Opens the direct chat with [handle] and sends it [text], e.g. a shared link. Returns the chat's id. */
+    suspend fun sendText(device: LocalDevice, handle: String, text: String): String {
+        val id = open(device, handle)
+        send(id, device, DmPayload(text))
+        return id
+    }
+
     /** Loads and verifies a conversation's members and devices. */
     suspend fun context(id: String, device: LocalDevice): ConversationContext {
         val response = api.context(id, device)
@@ -446,6 +465,11 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             return null
         }
         return OpenedNotification(preview.conversationId, preview.group, preview.author, text)
+    }
+
+    companion object {
+        /** How many messages a chat request can hold before the other person accepts it. */
+        const val REQUEST_LIMIT = 3
     }
 }
 
