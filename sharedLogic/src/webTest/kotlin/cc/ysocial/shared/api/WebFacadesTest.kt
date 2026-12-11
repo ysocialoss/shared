@@ -259,4 +259,28 @@ class WebFacadesTest {
         assertFailsWith<IllegalArgumentException> { DmClientJs.summary(js("undefined")) }
         assertFailsWith<IllegalArgumentException> { PostsJs.images(null) }
     }
+    @Test
+    fun changelogHelpersUsePlainObjects() {
+        val entry = { id: String, category: String, body: String ->
+            """{"id":"$id","category":"$category","title":"T $id","body":"$body","app":"web"}"""
+        }
+        val page = json(
+            """{"upcoming":[],"nextCursor":"2026-11-01T00:00:00.000Z","releases":[
+                {"id":"r2","tag":"b","createdAt":"2026-12-05T00:00:00.000Z",
+                 "entries":[${entry("e1", "fixed", "")},${entry("e2", "new", "One\\nTwo")}]},
+                {"id":"r1","tag":"a","createdAt":"2026-11-27T00:00:00.000Z","entries":[${entry("e3", "improved", "")}]}]}""",
+        )
+        assertEquals("new,improved,fixed,removed,technical", ChangelogJs.categories().joinToString(","))
+        assertEquals(listOf("r2"), ChangelogJs.whatsNewSince(page, null).map { it.id as String })
+        val r1: Double = js("Date.parse('2026-11-27T00:00:00.000Z')")
+        assertEquals(listOf("r2", "r1"), ChangelogJs.whatsNewSince(page, r1 - 1).map { it.id as String })
+        assertEquals(js("Date.parse('2026-12-05T00:00:00.000Z')") as Double, ChangelogJs.newestAt(page))
+        val groups = ChangelogJs.groups(page.releases[0])
+        assertEquals(listOf("new", "fixed"), groups.map { it.category as String })
+        assertEquals("One,Two", ChangelogJs.points(groups[0].entries[0]).joinToString(","))
+        val older = json("""{"releases":[${JSON.stringify(page.releases[1])}],"nextCursor":null}""")
+        val merged = ChangelogJs.plus(page, older)
+        assertEquals(2, merged.releases.length as Int)
+        assertNull(merged.nextCursor)
+    }
 }
