@@ -82,10 +82,20 @@ class PostsApi(private val client: HttpClient) {
      * Pass the same [clientId] (a UUID) when retrying so the reply isn't posted twice.
      */
     suspend fun reply(postId: String, content: String, clientId: String? = null): Post =
-        client.post(path(postId, "replies")) {
+        publishReply(postId, PostInput(content = content, clientId = clientId))
+
+    /**
+     * `POST /api/posts/:id/replies` with everything a reply can carry: the same as [publish], except
+     * a quote, since quotes are always top-level posts. Fails like [publish].
+     */
+    suspend fun publishReply(postId: String, input: PostInput): Post {
+        require(input.quotedPostId == null) { "A reply can't quote a post" }
+        return client.post(path(postId, "replies")) {
             contentType(ContentType.Application.Json)
-            setBody(TextPostRequest(content, clientId))
+            setBody(input)
+            timeout { requestTimeoutMillis = if (input.voiceToken != null) 15_000 else 20_000 }
         }.decode<CreatedPost>().post
+    }
 
     /**
      * `GET /api/posts/:id/thread`: the post, the chain above it (root first) and every reply below

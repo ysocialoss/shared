@@ -74,6 +74,16 @@ class PostsApiJs private constructor() {
         fun reply(postId: String, content: String, clientId: String? = null): Promise<dynamic> =
             scope.abortablePromise(null) { toPlain(Post.serializer(), api.reply(postId, content, clientId)) }
 
+        /**
+         * A reply to [postId] with everything a reply can carry: [input] is shaped like `publish`'s,
+         * without `quotedPostId`. Resolves to the new `Post`.
+         */
+        @JsStatic
+        fun publishReply(postId: String, input: dynamic): Promise<dynamic> =
+            scope.abortablePromise(null) {
+                toPlain(Post.serializer(), api.publishReply(postId, fromPlain(PostInput.serializer(), input)))
+            }
+
         /** Resolves to `{ post, ancestors, replies, truncated }`. */
         @JsStatic
         fun thread(postId: String, signal: AbortSignal? = null): Promise<dynamic> =

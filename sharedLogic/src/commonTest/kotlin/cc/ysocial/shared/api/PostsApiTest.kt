@@ -71,6 +71,33 @@ class PostsApiTest {
     }
 
     @Test
+    fun publishReplySendsAttachmentsAndRefusesQuotes() = runTest {
+        val api = api { request ->
+            assertEquals("/api/posts/p1/replies", request.url.encodedPath)
+            assertEquals(
+                """{"content":"Look","clientId":"c2","gifToken":"g1","attachmentIds":["i1","i2"],"poll":{"title":"Which?","options":["A","B"]}}""",
+                request.body.toByteArray().decodeToString(),
+            )
+            respond(
+                """{"post": {"id": "r2", "parentId": "p1", "content": "Look", "createdAt": "2026-12-07T18:00:00.000Z",
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}},
+                    "serverNow": "2026-12-07T18:00:00.000Z"}""",
+                HttpStatusCode.Created,
+                jsonHeaders,
+            )
+        }
+        val input = PostInput(
+            content = "Look",
+            clientId = "c2",
+            gifToken = "g1",
+            attachmentIds = listOf("i1", "i2"),
+            poll = PollInput("Which?", listOf("A", "B")),
+        )
+        assertEquals("p1", api.publishReply("p1", input).parentId)
+        assertFailsWith<IllegalArgumentException> { api.publishReply("p1", input.copy(quotedPostId = "q1")) }
+    }
+
+    @Test
     fun createSendsTextAndReturnsThePost() = runTest {
         val api = api { request ->
             assertEquals(HttpMethod.Post, request.method)
