@@ -15,6 +15,8 @@ data class FeedPage(
     val repostedBy: Map<String, RepostContext> = emptyMap(),
     /** Pass to the next call for the following page; `null` at the end. Opaque. */
     val nextCursor: String? = null,
+    /** The server's clock when the page was made (ISO 8601), e.g. for "5 min ago" despite device clock skew. */
+    val serverNow: String? = null,
 )
 
 /** Response of `GET /api/posts/states`. */

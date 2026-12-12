@@ -1,6 +1,7 @@
 package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.FeedPage
+import cc.ysocial.shared.contract.FeedPreferences
 import kotlin.js.JsName
 import kotlin.js.JsStatic
 import kotlin.js.Promise
@@ -18,15 +19,32 @@ class FeedApiJs private constructor() {
         private val scope = MainScope()
         private val api = FeedApi(webClient())
 
-        /** Resolves to `FeedPage` (`{ posts, repostedBy, nextCursor }`). Works signed out. */
+        /** Resolves to `FeedPage` (`{ posts, repostedBy, nextCursor, serverNow }`). Works signed out. */
         @JsStatic
         fun latest(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.latest(cursor)) }
 
-        /** Resolves to `FeedPage`. Needs an approved account. */
+        /**
+         * Resolves to `FeedPage`. Needs an approved account. Pass [anchor], a post id, instead of a
+         * cursor to restore a scroll position (`feed_anchor_not_found` when it's gone).
+         */
         @JsStatic
-        fun following(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
-            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor)) }
+        fun following(cursor: String? = null, signal: AbortSignal? = null, anchor: String? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor, anchor)) }
+
+        /** Resolves to `FeedPreferences` (`{ personalize, chosen, cleared: null }`). */
+        @JsStatic
+        fun preferences(signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPreferences.serializer(), api.preferences()) }
+
+        /** Resolves to `{ personalize, chosen: true, cleared }`, `cleared` counting deleted events. */
+        @JsStatic
+        fun setPersonalize(personalize: Boolean): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(FeedPreferences.serializer(), api.setPersonalize(personalize)) }
+
+        /** Deletes the recorded activity; resolves to how many events it held. */
+        @JsStatic
+        fun resetActivity(): Promise<Int> = scope.abortablePromise(null) { api.resetActivity() }
     }
 }
 
