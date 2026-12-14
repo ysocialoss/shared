@@ -162,11 +162,24 @@ data class SystemEvent(
     val actorId: String,
     val targetIds: List<String> = emptyList(),
     val name: String? = null,
+    val callId: String? = null,
+    /** For [CALL]: how the call went. */
+    val call: CallStatus? = null,
 ) {
     companion object {
+        /** [actorId] started a call. */
+        const val CALL = "call"
+
         /** [actorId] reset their chat identity: their security code changed. Never shown to them. */
         const val IDENTITY_CHANGED = "identity_changed"
     }
+}
+
+/** A call in the chat history: [endedAt] is null while it's going on, [joinedIds] is who was ever in it. */
+@Serializable
+data class CallStatus(val startedAt: String, val endedAt: String? = null, val joinedIds: List<String> = emptyList()) {
+    val lastedSeconds: Long?
+        get() = endedAt?.let { (Instant.parse(it) - Instant.parse(startedAt)).inWholeSeconds.coerceAtLeast(0) }
 }
 
 @Serializable
@@ -243,7 +256,18 @@ data class Conversation(
     val requestSent: Int = 0,
     val invitedBy: String? = null,
     val inviteStatus: InviteStatus = InviteStatus.Accepted,
+    /** No notifications and no ringing. */
+    val muted: Boolean = false,
 ) {
+    /** A request or group invite that [userId] hasn't answered. */
+    fun isRequestFor(userId: String): Boolean = inviteStatus == InviteStatus.Pending && invitedBy != userId
+
+    /** [userId] declined it, which blocks the other person here. */
+    fun isBlockedBy(userId: String): Boolean = inviteStatus == InviteStatus.Declined && invitedBy != userId
+
+    /** Has unread messages in a chat that [userId] is in. */
+    fun isUnreadFor(userId: String): Boolean = unread > 0 && !isRequestFor(userId) && !isBlockedBy(userId)
+
     val isGroup: Boolean get() = kind == "group"
     val lastMessageAtMillis: Long? get() = lastMessageAt?.let { Instant.parse(it).toEpochMilliseconds() }
 }

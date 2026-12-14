@@ -380,6 +380,29 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         }
     }
 
+    /**
+     * Shares the messages of a group that [actor] can open with [target], a device of someone who
+     * joined later. Returns how many were shared.
+     */
+    suspend fun shareGroupHistory(actor: LocalDevice, conversationId: String, target: DeviceKeys): Int {
+        var after: String? = null
+        var shared = 0
+        while (true) {
+            val page = api.groupBackfill(actor, conversationId, target.id, after)
+            val items = page.messages.mapNotNull { message ->
+                try {
+                    EnvelopeItem(message.id, DmCrypto.rewrapForMember(actor, target, message))
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (items.isNotEmpty()) shared += api.uploadGroupEnvelopes(actor, conversationId, target.id, items)
+            val last = page.messages.lastOrNull()
+            if (!page.more || last == null) return shared
+            after = last.sequence
+        }
+    }
+
     /** The account's own security code, to compare with contacts. */
     fun ownCode(ready: DeviceState.Ready): String? =
         ready.devices.firstOrNull { it.root }?.let { DmCrypto.formatCode(DmCrypto.fingerprint(it)) }

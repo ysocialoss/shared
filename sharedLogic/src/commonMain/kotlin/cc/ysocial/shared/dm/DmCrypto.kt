@@ -299,7 +299,13 @@ object DmCrypto {
      * account (backfill). The body stays as it is; only a new envelope is made.
      */
     suspend fun rewrapEnvelope(actor: LocalDevice, target: DeviceKeys, message: BackfillMessage): String {
-        if (message.version != VERSION || target.userId != actor.userId || target.id == actor.id)
+        if (target.userId != actor.userId) throw DeviceTrustException("The message could not be shared with this device.")
+        return rewrapForMember(actor, target, message)
+    }
+
+    /** [rewrapEnvelope] for another member's device: a group's history for someone who joined later. */
+    suspend fun rewrapForMember(actor: LocalDevice, target: DeviceKeys, message: BackfillMessage): String {
+        if (message.version != VERSION || target.id == actor.id)
             throw DeviceTrustException("The message could not be shared with this device.")
         val context = messageContext(message.conversationId, message.senderId, message.id, message.senderDeviceId, message.version)
         return cryptoOperation("The message could not be shared with this device.") {

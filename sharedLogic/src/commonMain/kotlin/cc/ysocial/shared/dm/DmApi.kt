@@ -96,15 +96,34 @@ class DmApi(private val client: HttpClient, private val clock: () -> Long = { Cl
 
     /** Stores re-wrapped envelopes for [targetId]; returns how many were new. */
     suspend fun uploadEnvelopes(actor: LocalDevice, targetId: String, items: List<EnvelopeItem>): Int {
-        val body = buildJsonObject {
-            put("deviceId", actor.id)
-            putJsonArray("items") {
-                items.forEach { add(buildJsonObject { put("messageId", it.messageId); put("envelope", it.envelope) }) }
-            }
-        }
-        return call(HttpMethod.Post, "/devices/$targetId/envelopes", body.toString(), actor, DmCrypto.envelopeBinding(items))
+        return call(HttpMethod.Post, "/devices/$targetId/envelopes", envelopes(actor, items), actor, DmCrypto.envelopeBinding(items))
             .decode<Stored>().stored
     }
+
+    /** Like [backfill], for a group member's device: the group's messages from before they joined. */
+    suspend fun groupBackfill(actor: LocalDevice, conversationId: String, targetId: String, after: String? = null): BackfillPage =
+        call(
+            HttpMethod.Get,
+            "/conversations/$conversationId/devices/$targetId/backfill?device=${actor.id}" + (after?.let { "&after=$it" } ?: ""),
+            device = actor,
+        ).decode()
+
+    /** Like [uploadEnvelopes], for a group member's device. */
+    suspend fun uploadGroupEnvelopes(actor: LocalDevice, conversationId: String, targetId: String, items: List<EnvelopeItem>): Int =
+        call(
+            HttpMethod.Post,
+            "/conversations/$conversationId/devices/$targetId/envelopes",
+            envelopes(actor, items),
+            actor,
+            DmCrypto.envelopeBinding(items),
+        ).decode<Stored>().stored
+
+    private fun envelopes(actor: LocalDevice, items: List<EnvelopeItem>) = buildJsonObject {
+        put("deviceId", actor.id)
+        putJsonArray("items") {
+            items.forEach { add(buildJsonObject { put("messageId", it.messageId); put("envelope", it.envelope) }) }
+        }
+    }.toString()
 
     // ---- Preferences ----
 
@@ -127,6 +146,23 @@ class DmApi(private val client: HttpClient, private val clock: () -> Long = { Cl
         call(HttpMethod.Get, "/conversations?device=${device.id}", device = device).decode<ConversationList>().conversations
 
     suspend fun unread(): DmUnread = call(HttpMethod.Get, "/unread").decode()
+
+    /** The messages of a conversation that haven't been read yet, by id. */
+    suspend fun unreadMessages(conversationId: String): List<String> =
+        call(HttpMethod.Get, "/conversations/$conversationId/unread-messages").decode<Ids>().ids
+
+    /** Marks everything read, in the chats the viewer is in. Requests stay. Sends no receipts. */
+    suspend fun readAll(device: LocalDevice) {
+        signed(HttpMethod.Put, "/read", device) {}
+    }
+
+    /** The conversations the viewer muted, by id. */
+    suspend fun muted(): List<String> = call(HttpMethod.Get, "/muted").decode<Ids>().ids
+
+    /** Muted, a conversation sends no notifications and doesn't ring. */
+    suspend fun setMuted(conversationId: String, muted: Boolean) {
+        call(HttpMethod.Put, "/conversations/$conversationId/mute", buildJsonObject { put("muted", muted) }.toString())
+    }
 
     /** Opens (or finds) the direct chat with [handle]; returns its id and the peer's user id. */
     suspend fun open(handle: String, device: LocalDevice): Pair<String, String?> {
@@ -353,6 +389,9 @@ class DmApi(private val client: HttpClient, private val clock: () -> Long = { Cl
 
     @Serializable
     private data class Stored(val stored: Int)
+
+    @Serializable
+    private data class Ids(val ids: List<String> = emptyList())
 
     private companion object {
         const val TRANSFER_TIMEOUT_MS = 5 * 60_000L
