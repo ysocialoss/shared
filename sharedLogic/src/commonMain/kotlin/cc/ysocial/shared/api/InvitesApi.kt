@@ -8,6 +8,9 @@ import io.ktor.client.request.post
 import io.ktor.http.encodeURLPathPart
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 
 /** An invite link, `<site>/invite/<code>`. Times are ISO 8601. */
 @Serializable
@@ -41,7 +44,11 @@ data class InviteList(
     val invites: List<Invite> = emptyList(),
 )
 
-/** Links that let someone join without waiting for approval. Needs an approved account. */
+/** Whether an invite still works, and whose it is. */
+@Serializable
+data class InviteCheck(val valid: Boolean, val inviter: InvitePerson? = null)
+
+/** Links that let someone join without waiting for approval. Making them needs an approved account. */
 class InvitesApi(private val client: HttpClient) {
 
     /** `GET /api/invites`. */
@@ -53,5 +60,31 @@ class InvitesApi(private val client: HttpClient) {
     /** `DELETE /api/invites/:id`: the link stops working. It still counts as used. */
     suspend fun revoke(id: String) {
         client.delete("api/invites/${id.encodeURLPathPart()}")
+    }
+
+    /** `GET /api/invites/:code`, for anyone. */
+    suspend fun check(code: String): InviteCheck = client.get("api/invites/${code.encodeURLPathPart()}").decode()
+
+    /**
+     * `POST /api/invites/redeem`: approves the viewer's account, which waits for that. Fails with
+     * `invite_invalid` or `already_approved`. Someone new signs in with the invite instead:
+     * [AppLogin.start].
+     */
+    suspend fun redeem(code: String) {
+        client.post("api/invites/redeem") {
+            contentType(ContentType.Application.Json)
+            setBody(Redeem(code))
+        }
+    }
+
+    @Serializable
+    private data class Redeem(val code: String)
+
+    companion object {
+        private val code = Regex("[A-Za-z0-9_-]{16,64}")
+
+        /** The code in an invite link, or in what someone typed. Null when there's none. */
+        fun codeIn(text: String): String? =
+            text.trim().substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/').takeIf(code::matches)
     }
 }
