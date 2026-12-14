@@ -265,7 +265,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             }
             DmMessage(
                 message.id, message.senderId, message.sequence, message.createdAt, message.editedAt,
-                message.reactions, message.votes, message.readBy, message.system, payload,
+                message.reactions, message.votes, message.readBy, message.system?.copy(call = message.call), payload,
             )
         }
 

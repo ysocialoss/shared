@@ -163,7 +163,7 @@ data class SystemEvent(
     val targetIds: List<String> = emptyList(),
     val name: String? = null,
     val callId: String? = null,
-    /** For [CALL]: how the call went. */
+    /** For [CALL]: how the call went, from the message. */
     val call: CallStatus? = null,
 ) {
     companion object {
@@ -200,6 +200,8 @@ data class WireMessage(
     val signature: String = "",
     val kind: String = "user",
     val system: SystemEvent? = null,
+    /** For a [SystemEvent.CALL]: how the call went. */
+    val call: CallStatus? = null,
     val envelope: String? = null,
     val sequence: String,
     val createdAt: String,
