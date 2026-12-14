@@ -150,6 +150,8 @@ data class Post(
     val createdAt: String,
     /** Set when the text was edited after posting. ISO 8601. */
     val editedAt: String? = null,
+    /** Until when the author can still edit the text, 15 minutes after posting. ISO 8601. */
+    val editExpiresAt: String? = null,
     /** The post this one replies to, if any. */
     val parentId: String? = null,
     /** Who [parentId] is by; null for top-level posts and when the parent is hidden. */
@@ -163,6 +165,10 @@ data class Post(
     /** Whether the viewer has liked / reposted it. */
     val liked: Boolean = false,
     val reposted: Boolean = false,
+    /** Whether the viewer has saved it. Only they can see that. */
+    val saved: Boolean = false,
+    /** Whether the author has pinned it to their profile. */
+    val pinned: Boolean = false,
     val imageIds: List<String> = emptyList(),
     @SerialName("images")
     @Serializable(with = PostImageListSerializer::class)
@@ -195,6 +201,9 @@ data class Post(
 
     /** When the text was last edited, in milliseconds since the epoch, or null if never. */
     val editedAtMillis: Long? get() = editedAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+
+    /** Until when the author can still edit the text, in milliseconds since the epoch, or null if unknown. */
+    val editExpiresAtMillis: Long? get() = editExpiresAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
 
     /** The attached images, in order, with their size and placeholder where known. */
     val images: List<PostImage> get() = attachedImages(imageIds, imageDetails)
@@ -252,3 +261,14 @@ data class LikeState(val likes: Int, val liked: Boolean)
 /** A post's public repost count after reposting or undoing it; [reposted] is the viewer's own. */
 @Serializable
 data class RepostState(val reposts: Int, val reposted: Boolean)
+
+/** Whether the viewer has saved a post, after saving or unsaving it. */
+@Serializable
+data class SaveState(val saved: Boolean)
+
+/**
+ * Whether a post is pinned, after pinning or unpinning it. A profile has one pinned post: pinning
+ * another takes its place, and [previousPinnedId] is the one that was pinned before.
+ */
+@Serializable
+data class PinState(val pinned: Boolean, val previousPinnedId: String? = null)

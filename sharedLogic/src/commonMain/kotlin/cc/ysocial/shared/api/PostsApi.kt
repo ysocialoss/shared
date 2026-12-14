@@ -1,17 +1,21 @@
 package cc.ysocial.shared.api
 
+import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.Post
 import cc.ysocial.shared.contract.PostEdits
 import cc.ysocial.shared.contract.PostLinkPreviews
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -46,6 +50,47 @@ class PostsApi(private val client: HttpClient) {
 
     /** `DELETE /api/posts/:id/repost` */
     suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")).decode()
+
+    /** `PUT /api/posts/:id/save`: keeps the post in the viewer's [saved] posts. */
+    suspend fun save(postId: String): SaveState = client.put(path(postId, "save")).decode()
+
+    /** `DELETE /api/posts/:id/save` */
+    suspend fun unsave(postId: String): SaveState = client.delete(path(postId, "save")).decode()
+
+    /**
+     * `GET /api/posts/saved`: the viewer's saved posts, last saved first, 20 per page. Pass a page's
+     * `nextCursor` to get the one after it.
+     */
+    suspend fun saved(cursor: String? = null): FeedPage =
+        client.get("api/posts/saved") { cursor?.let { parameter("cursor", it) } }.decode()
+
+    /**
+     * `PUT /api/posts/:id/pin`: pins one of the viewer's own posts to their profile, in place of the
+     * one pinned before. Replies can't be pinned: `ApiError(400, "invalid_pin")`.
+     */
+    suspend fun pin(postId: String): PinState = client.put(path(postId, "pin")).decode()
+
+    /** `DELETE /api/posts/:id/pin` */
+    suspend fun unpin(postId: String): PinState = client.delete(path(postId, "pin")).decode()
+
+    /**
+     * `PATCH /api/posts/:id`: changes the text of one of the viewer's own posts and returns the post
+     * as it is now. Only possible until [Post.editExpiresAt]; later it fails with
+     * `ApiError(409, "edit_window_expired")`. See [cc.ysocial.shared.composer.PostComposer.canSaveEdit].
+     */
+    suspend fun edit(postId: String, content: String): Post =
+        client.patch("api/posts/${postId.encodeURLPathPart()}") {
+            contentType(ContentType.Application.Json)
+            setBody(EditRequest(content))
+        }.decode<SinglePost>().post
+
+    /**
+     * `DELETE /api/posts/:id`: permanently deletes one of the viewer's own posts and every reply in
+     * its thread.
+     */
+    suspend fun delete(postId: String) {
+        client.delete("api/posts/${postId.encodeURLPathPart()}")
+    }
 
     /**
      * `POST /api/posts` with text only: a new top-level post. [content] is trimmed by the server
@@ -164,6 +209,9 @@ private data class RepostRequest(val audience: String)
 
 @Serializable
 private data class TextPostRequest(val content: String, val clientId: String? = null)
+
+@Serializable
+private data class EditRequest(val content: String)
 
 @Serializable
 private data class CreatedPost(val post: Post)

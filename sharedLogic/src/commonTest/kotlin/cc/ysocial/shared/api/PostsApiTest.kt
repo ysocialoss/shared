@@ -1,7 +1,9 @@
 package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.HttpClientFactory
 import cc.ysocial.shared.network.RetryPolicy
@@ -184,5 +186,83 @@ class PostsApiTest {
             listOf("https://api.example.com/api/posts/p1/link-previews", "https://api.example.com/api/posts/p1/link-previews?offset=4"),
             urls,
         )
+    }
+
+    @Test
+    fun saveAndPinUseTheirMethodsAndReturnTheNewState() = runTest {
+        val calls = mutableListOf<String>()
+        val api = api { request ->
+            calls += "${request.method.value} ${request.url.encodedPath}"
+            val on = request.method == HttpMethod.Put
+            val body = when (request.url.encodedPath.substringAfterLast('/')) {
+                "save" -> """{"saved": $on}"""
+                else -> """{"pinned": $on, "previousPinnedId": ${if (on) "\"p0\"" else "null"}}"""
+            }
+            respond(body, HttpStatusCode.OK, jsonHeaders)
+        }
+        assertEquals(SaveState(true), api.save("p1"))
+        assertEquals(SaveState(false), api.unsave("p1"))
+        assertEquals(PinState(true, "p0"), api.pin("p1"))
+        assertEquals(PinState(false, null), api.unpin("p1"))
+        assertEquals(
+            listOf("PUT /api/posts/p1/save", "DELETE /api/posts/p1/save", "PUT /api/posts/p1/pin", "DELETE /api/posts/p1/pin"),
+            calls,
+        )
+    }
+
+    @Test
+    fun savedPagesWithTheCursor() = runTest {
+        val api = api { request ->
+            assertEquals("https://api.example.com/api/posts/saved?cursor=abc", request.url.toString())
+            respond(
+                """{"posts": [{"id": "p1", "content": "Kept", "createdAt": "2026-12-07T18:00:00.000Z", "saved": true, "pinned": true,
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}}],
+                    "repostedBy": {}, "nextCursor": null}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val post = api.saved("abc").posts.single()
+        assertEquals(true, post.saved)
+        assertEquals(true, post.pinned)
+    }
+
+    @Test
+    fun editSendsTheTextAndReturnsThePost() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Patch, request.method)
+            assertEquals("/api/posts/p1", request.url.encodedPath)
+            assertEquals("""{"content":"Fixed"}""", request.body.toByteArray().decodeToString())
+            respond(
+                """{"post": {"id": "p1", "content": "Fixed", "createdAt": "2026-12-07T18:00:00.000Z", "editedAt": "2026-12-07T18:05:00.000Z",
+                    "editExpiresAt": "2026-12-07T18:15:00.000Z",
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}},
+                    "serverNow": "2026-12-07T18:05:00.000Z"}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val post = api.edit("p1", "Fixed")
+        assertEquals("Fixed", post.content)
+        assertEquals(post.createdAtMillis + 15 * 60_000, post.editExpiresAtMillis)
+    }
+
+    @Test
+    fun editAfterTheWindowFails() = runTest {
+        val api = api { respond("""{"error": "edit_window_expired"}""", HttpStatusCode.Conflict, jsonHeaders) }
+        assertEquals("edit_window_expired", assertFailsWith<ApiError> { api.edit("p1", "Late") }.code)
+    }
+
+    @Test
+    fun deleteAcceptsAnEmptyAnswerAndReportsFailures() = runTest {
+        val calls = mutableListOf<String>()
+        val api = api { request ->
+            calls += "${request.method.value} ${request.url.encodedPath}"
+            if (request.url.encodedPath.endsWith("p1")) respond("", HttpStatusCode.NoContent)
+            else respond("""{"error": "not_post_author"}""", HttpStatusCode.Forbidden, jsonHeaders)
+        }
+        api.delete("p1")
+        assertEquals("not_post_author", assertFailsWith<ApiError> { api.delete("p2") }.code)
+        assertEquals(listOf("DELETE /api/posts/p1", "DELETE /api/posts/p2"), calls)
     }
 }

@@ -1,6 +1,8 @@
 package cc.ysocial.shared.api
 
+import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.Post
 import cc.ysocial.shared.contract.PostEdits
 import cc.ysocial.shared.contract.PostImage
@@ -10,6 +12,7 @@ import cc.ysocial.shared.contract.PostSong
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.contract.attachedImages
 import kotlin.js.JsName
 import kotlin.js.JsStatic
@@ -49,6 +52,44 @@ class PostsApiJs private constructor() {
         @JsStatic
         fun unrepost(postId: String): Promise<dynamic> =
             scope.abortablePromise(null) { toPlain(RepostState.serializer(), api.unrepost(postId)) }
+
+        /** Resolves to `{ saved }`. */
+        @JsStatic
+        fun save(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(SaveState.serializer(), api.save(postId)) }
+
+        /** Resolves to `{ saved }`. */
+        @JsStatic
+        fun unsave(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(SaveState.serializer(), api.unsave(postId)) }
+
+        /** The viewer's saved posts, last saved first. Resolves to `FeedPage`. */
+        @JsStatic
+        fun saved(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.saved(cursor)) }
+
+        /** Pins one of the viewer's own posts. Resolves to `{ pinned, previousPinnedId }`. */
+        @JsStatic
+        fun pin(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(PinState.serializer(), api.pin(postId)) }
+
+        /** Resolves to `{ pinned, previousPinnedId }`. */
+        @JsStatic
+        fun unpin(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(PinState.serializer(), api.unpin(postId)) }
+
+        /** Changes the text of one of the viewer's own posts, until its `editExpiresAt`. Resolves to the `Post`. */
+        @JsStatic
+        fun edit(postId: String, content: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(Post.serializer(), api.edit(postId, content)) }
+
+        /** Permanently deletes one of the viewer's own posts and the replies in its thread. */
+        @JsStatic
+        fun remove(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) {
+                api.delete(postId)
+                undefined
+            }
 
         /**
          * A text-only top-level post. Resolves to the new `Post`. Pass the same [clientId] (a UUID)

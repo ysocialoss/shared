@@ -143,4 +143,13 @@ class PostComposerTest {
         repeat(20) { assertNotEquals(first, ComposerInspiration.pick(not = first, random = Random(it))) }
         assertEquals("„Become who you are.“", ComposerInspiration.label("Become who you are."))
     }
+
+    @Test
+    fun editsNeedAChangeAndSomethingLeft() {
+        assertFalse(PostComposer.canSaveEdit("Hi", " Hi ", hasAttachment = false))
+        assertTrue(PostComposer.canSaveEdit("Hi", "Hi!", hasAttachment = false))
+        assertFalse(PostComposer.canSaveEdit("Hi", " ", hasAttachment = false))
+        assertTrue(PostComposer.canSaveEdit("Hi", " ", hasAttachment = true))
+        assertFalse(PostComposer.canSaveEdit("Hi", "x".repeat(PostComposer.LIMIT + 1), hasAttachment = false))
+    }
 }

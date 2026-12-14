@@ -70,6 +70,15 @@ object PostComposer {
             (poll == null || pollValid(poll))
     }
 
+    /**
+     * Whether a post's text can be changed from [original] to [text]: it differs, isn't too long, and
+     * is only empty when the post has media or a poll ([hasAttachment]).
+     */
+    fun canSaveEdit(original: String, text: String, hasAttachment: Boolean): Boolean {
+        val length = length(text)
+        return text.trim() != original.trim() && length <= LIMIT && (length > 0 || hasAttachment)
+    }
+
     /** Whether [state] has anything in it. */
     fun hasContent(state: ComposerState): Boolean = with(state) {
         text.isNotBlank() || hasGif || hasSong || poll != null || imageCount > 0 || hasVoice
