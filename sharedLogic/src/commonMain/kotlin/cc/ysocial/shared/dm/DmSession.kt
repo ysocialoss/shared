@@ -475,6 +475,17 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
                         conversation.requestSent < REQUEST_LIMIT)
                 conversation.peer.takeIf { !conversation.isGroup && canWrite }
             }.take(limit)
+
+        /** Group chats to share to: the ones joined, most recent first. */
+        fun recentGroups(conversations: List<Conversation>, limit: Int = 6): List<Conversation> =
+            conversations.filter { it.isGroup && it.inviteStatus == InviteStatus.Accepted }.take(limit)
+
+        /** What sharing [link] sends: with a [note], the note and the link below it. */
+        fun shareText(link: String, note: String = ""): String =
+            note.trim().let { if (it.isEmpty()) link else "$it\n$link" }
+
+        /** How long a note added to a shared link can be. */
+        const val SHARE_NOTE_MAX = 200
     }
 }
 

@@ -27,6 +27,16 @@ class FeedApiJs private constructor() {
         @JsStatic
         fun following(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor)) }
+
+        /** Posts and replies using [topic] (without `#`), newest first. Resolves to `FeedPage`. Works signed out. */
+        @JsStatic
+        fun topic(topic: String, cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.topic(topic, cursor)) }
+
+        /** Resolves to how many posts and replies use [topic]. */
+        @JsStatic
+        fun topicPostCount(topic: String, signal: AbortSignal? = null): Promise<Int> =
+            scope.abortablePromise(signal) { api.topicPostCount(topic) }
     }
 }
 

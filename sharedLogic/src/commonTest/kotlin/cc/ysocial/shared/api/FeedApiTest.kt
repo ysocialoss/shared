@@ -71,4 +71,29 @@ class FeedApiTest {
         }
         assertEquals("approval_required", assertFailsWith<ApiError> { api.following() }.code)
     }
+
+    @Test
+    fun topicLoadsItsPostsAndCount() = runTest {
+        val urls = mutableListOf<String>()
+        val api = api { request ->
+            urls += request.url.toString()
+            respond(
+                if ("topics" in request.url.encodedPath) """{"topic": {"name": "größe", "posts": 7}}"""
+                else """{"posts": [${post("p1")}], "repostedBy": {}, "nextCursor": "n"}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        assertEquals(listOf("p1"), api.topic("music").posts.map { it.id })
+        api.topic("music", "n")
+        assertEquals(7, api.topicPostCount("größe"))
+        assertEquals(
+            listOf(
+                "https://api.example.com/api/posts?topic=music",
+                "https://api.example.com/api/posts?topic=music&cursor=n",
+                "https://api.example.com/api/topics/gr%C3%B6%C3%9Fe",
+            ),
+            urls,
+        )
+    }
 }

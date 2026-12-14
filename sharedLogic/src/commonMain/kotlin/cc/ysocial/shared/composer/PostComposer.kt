@@ -2,6 +2,9 @@ package cc.ysocial.shared.composer
 
 import cc.ysocial.shared.api.DraftPoll
 import cc.ysocial.shared.api.PollInput
+import cc.ysocial.shared.api.PostInput
+import cc.ysocial.shared.api.VoiceChatAudience
+import cc.ysocial.shared.api.VoiceChatInput
 import kotlin.random.Random
 
 /*
@@ -60,6 +63,24 @@ object PostComposer {
     /** [poll] as it's posted, trimmed. Null when it isn't [pollValid]. */
     fun pollInput(poll: DraftPoll): PollInput? =
         if (pollValid(poll)) PollInput(poll.title.trim(), poll.options.map { it.trim() }, poll.anonymous) else null
+
+    /** Most people a voice chat can be started with. */
+    const val VOICE_CHAT_INVITE_MAX = 50
+
+    /** A voice chat's title as it's posted: on one line, without extra spaces. */
+    fun voiceChatTitle(text: String): String = text.trim().replace(Regex("\\s+"), " ")
+
+    /**
+     * The post that starts a voice chat called [title]. Null when it can't start yet: it needs a
+     * title within [LIMIT], and someone invited when only invited people can join.
+     */
+    fun voiceChatPost(title: String, audience: VoiceChatAudience, inviteeIds: List<String>): PostInput? {
+        val content = voiceChatTitle(title)
+        val invitees = inviteeIds.distinct()
+        if (codePoints(content) !in 1..LIMIT || invitees.size > VOICE_CHAT_INVITE_MAX) return null
+        if (audience == VoiceChatAudience.People && invitees.isEmpty()) return null
+        return PostInput(content = content, voiceChat = VoiceChatInput(audience, invitees))
+    }
 
     /** Whether [state] can be posted. */
     fun canPublish(state: ComposerState): Boolean = with(state) {

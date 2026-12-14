@@ -4,10 +4,14 @@ import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.contract.LikeState
 import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.Post
+import cc.ysocial.shared.contract.PostActivityPage
+import cc.ysocial.shared.contract.PostActivityType
 import cc.ysocial.shared.contract.PostEdits
 import cc.ysocial.shared.contract.PostLinkPreviews
+import cc.ysocial.shared.contract.PostPoll
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
+import cc.ysocial.shared.contract.PostTranslation
 import cc.ysocial.shared.contract.RepostState
 import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.decode
@@ -112,7 +116,9 @@ class PostsApi(private val client: HttpClient) {
      * [PostInput.clientId] (a UUID) when retrying so the post isn't created twice.
      *
      * Fails like [create], and with e.g. `ApiError(400, "invalid_gif_selection")` or
-     * `"invalid_voice_selection"` when a token expired.
+     * `"invalid_voice_selection"` when a token expired. A voice chat can fail with
+     * `ApiError(409, "voice_chat_already_live")`, `ApiError(400, "invalid_voice_chat_invitees")` or
+     * `ApiError(503, "voice_chats_unavailable")`.
      */
     suspend fun publish(input: PostInput): Post =
         client.post("api/posts") {
@@ -180,6 +186,51 @@ class PostsApi(private val client: HttpClient) {
         return client.get(path(postId, "link-previews")) { if (offset > 0) parameter("offset", offset) }.decode()
     }
 
+    /**
+     * `PUT /api/posts/:id/poll/vote`: votes for the option at [optionIndex] and returns the poll's
+     * new results. Voting again moves the vote; it can't be taken back. Fails with
+     * `ApiError(404, "poll_not_found")` or `ApiError(400, "invalid_poll_option")`.
+     */
+    suspend fun vote(postId: String, optionIndex: Int): PostPoll =
+        client.put(path(postId, "poll/vote")) {
+            contentType(ContentType.Application.Json)
+            setBody(VoteRequest(optionIndex))
+        }.decode<PollResult>().poll
+
+    /**
+     * `GET /api/posts/:id/activity`: who liked, reposted or quoted the post, 50 per page. Pass a
+     * page's `nextCursor` to get the one after it. Works signed out.
+     */
+    suspend fun activity(postId: String, type: PostActivityType, cursor: String? = null): PostActivityPage =
+        client.get(path(postId, "activity")) {
+            parameter("type", type.path)
+            cursor?.let { parameter("cursor", it) }
+        }.decode()
+
+    /**
+     * `GET /api/posts/:id/poll/voters`: who voted for what, 50 per page; with [options] only those
+     * who picked one of them. Anonymous polls don't tell: `ApiError(403, "poll_is_anonymous")`.
+     */
+    suspend fun voters(postId: String, options: Collection<Int> = emptyList(), cursor: String? = null): PostActivityPage =
+        client.get(path(postId, "poll/voters")) {
+            options.forEach { parameter("option", it) }
+            cursor?.let { parameter("cursor", it) }
+        }.decode()
+
+    /**
+     * `POST /api/posts/:id/translate`: the post's text in [target], a language code such as `en`.
+     * Only where [cc.ysocial.shared.contract.Session.Active.translation] says so. Fails with
+     * `ApiError(503, "translate_unavailable")` or `"translate_busy"`, `ApiError(422,
+     * "translate_unsupported")` for a language the server can't translate to or from, and
+     * `ApiError(429, "translate_limit")`.
+     */
+    suspend fun translate(postId: String, target: String): PostTranslation =
+        client.post(path(postId, "translate")) {
+            contentType(ContentType.Application.Json)
+            setBody(TranslateRequest(target))
+            timeout { requestTimeoutMillis = 30_000 }
+        }.decode()
+
     private fun path(postId: String, action: String) = "api/posts/${postId.encodeURLPathPart()}/$action"
 }
 
@@ -202,6 +253,8 @@ data class PostInput(
     val attachmentIds: List<String> = emptyList(),
     val poll: PollInput? = null,
     val quotedPostId: String? = null,
+    /** Starts a voice chat; [content] is its title. Can't be combined with media, a poll or a quote. */
+    val voiceChat: VoiceChatInput? = null,
 )
 
 @Serializable
@@ -209,6 +262,15 @@ private data class RepostRequest(val audience: String)
 
 @Serializable
 private data class TextPostRequest(val content: String, val clientId: String? = null)
+
+@Serializable
+private data class VoteRequest(val optionIndex: Int)
+
+@Serializable
+private data class TranslateRequest(val target: String)
+
+@Serializable
+private data class PollResult(val poll: PostPoll)
 
 @Serializable
 private data class EditRequest(val content: String)

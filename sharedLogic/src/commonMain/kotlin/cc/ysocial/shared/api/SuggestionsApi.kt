@@ -22,9 +22,31 @@ class SuggestionsApi(private val client: HttpClient) {
     suspend fun mentions(query: String): List<User> =
         client.get("api/profiles/suggestions") { parameter("q", query) }.decode<Users>().users
 
+    /** `GET /api/search?type=users&q=`: up to 20 accounts whose name or handle matches [query], best matches first. */
+    suspend fun people(query: String): List<FoundUser> =
+        client.get("api/search") {
+            parameter("type", "users")
+            parameter("q", query)
+        }.decode<Found>().users
+
+    @Serializable
+    private data class Found(val users: List<FoundUser> = emptyList())
+
     @Serializable
     private data class Topics(val topics: List<TopicCount> = emptyList())
 
     @Serializable
     private data class Users(val users: List<User> = emptyList())
+}
+
+/** Someone found by [SuggestionsApi.people]. */
+@Serializable
+data class FoundUser(
+    val id: String,
+    val handle: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val bio: String? = null,
+) {
+    fun toUser(): User = User(id, handle, displayName, avatarUrl)
 }
