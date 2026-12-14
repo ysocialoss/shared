@@ -183,4 +183,32 @@ class AccountApisTest {
         assertEquals("""{"personalize":false}""", bodies.single())
         assertEquals(12, api.clearActivity())
     }
+
+    @Test
+    fun continuesFollowingFromAPostAndListsTrendingTopics() = runTest {
+        val page = FeedApi(
+            client(
+                """{"posts": [{"id": "p1", "createdAt": "2026-12-01T00:00:00Z", "author": {"id": "u", "handle": "kit", "displayName": "Kit", "avatarUrl": null},
+                   "selfReply": {"id": "p2", "createdAt": "2026-12-01T00:01:00Z", "author": {"id": "u", "handle": "kit", "displayName": "Kit", "avatarUrl": null}}}]}""",
+            ),
+        ).following(anchor = "p1")
+        assertEquals("p2", page.posts.single().selfReply?.id)
+        val trending = FeedApi(client("""{"topics": [{"name": "cats", "count": 4}], "windowHours": 24}""")).trendingTopics()
+        assertEquals(listOf(TopicCount("cats", 4)), trending)
+        assertEquals(listOf("GET /api/feed/following?anchor=p1", "GET /api/topics"), requests)
+    }
+
+    @Test
+    fun sendsWhatWasSeen() = runTest {
+        FeedApi(client()).sendEvents(
+            "s",
+            listOf(FeedEvent(FeedEventType.Dwell, "p1", FeedSurface.Latest, 2, 7, 900, at = "2026-12-01T00:00:00Z")),
+        )
+        assertEquals(
+            """{"sessionId":"s","client":"mobile","events":[{"type":"dwell","postId":"p1","surface":"latest","position":2,"seq":7,"value":900,"at":"2026-12-01T00:00:00Z"}]}""",
+            bodies.single(),
+        )
+        assertEquals("following 3 -", FeedContext(FeedSurface.Following, 3).header)
+        assertEquals("thread - -", FeedContext(FeedSurface.Thread).header)
+    }
 }

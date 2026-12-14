@@ -193,6 +193,12 @@ data class Post(
     val mentions: List<PostMention> = emptyList(),
     /** The `#topics` the server counted for this post, lowercase. Others in the text stay plain. */
     val topics: List<String> = emptyList(),
+    /** In topic and search lists: the posts above this reply, root first. */
+    @Serializable(with = PostListSerializer::class)
+    val ancestors: List<Post> = emptyList(),
+    /** In feeds: the author's own first reply to this post. */
+    @Serializable(with = PostOrNullSerializer::class)
+    val selfReply: Post? = null,
 ) {
     init {
         requireIsoTime(createdAt, "Post.createdAt")

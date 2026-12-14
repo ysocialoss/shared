@@ -16,14 +16,16 @@ import cc.ysocial.shared.contract.RepostState
 import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
-import io.ktor.client.plugins.timeout
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -37,29 +39,38 @@ import kotlinx.serialization.Serializable
  * Common failures: `ApiError(401, "sign_in_required")`, `ApiError(403, "approval_required")` on the
  * waitlist, `ApiError(404, "post_not_found")`, and `429` when rate limited.
  */
-class PostsApi(private val client: HttpClient) {
+class PostsApi(
+    private val client: HttpClient,
+    /** Where in a feed the viewer last saw a post, see [FeedContext.header]; null when that isn't tracked. */
+    private val seenAt: (postId: String) -> String? = { null },
+) {
+    private fun HttpRequestBuilder.seen(postId: String) {
+        seenAt(postId)?.let { header("X-Feed-Context", it) }
+    }
+
 
     /** `PUT /api/posts/:id/like` */
-    suspend fun like(postId: String): LikeState = client.put(path(postId, "like")).decode()
+    suspend fun like(postId: String): LikeState = client.put(path(postId, "like")) { seen(postId) }.decode()
 
     /** `DELETE /api/posts/:id/like` */
-    suspend fun unlike(postId: String): LikeState = client.delete(path(postId, "like")).decode()
+    suspend fun unlike(postId: String): LikeState = client.delete(path(postId, "like")) { seen(postId) }.decode()
 
     /** `PUT /api/posts/:id/repost`, visible to everyone. */
     suspend fun repost(postId: String): RepostState =
         client.put(path(postId, "repost")) {
+            seen(postId)
             contentType(ContentType.Application.Json)
             setBody(RepostRequest(audience = "public"))
         }.decode()
 
     /** `DELETE /api/posts/:id/repost` */
-    suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")).decode()
+    suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")) { seen(postId) }.decode()
 
     /** `PUT /api/posts/:id/save`: keeps the post in the viewer's [saved] posts. */
-    suspend fun save(postId: String): SaveState = client.put(path(postId, "save")).decode()
+    suspend fun save(postId: String): SaveState = client.put(path(postId, "save")) { seen(postId) }.decode()
 
     /** `DELETE /api/posts/:id/save` */
-    suspend fun unsave(postId: String): SaveState = client.delete(path(postId, "save")).decode()
+    suspend fun unsave(postId: String): SaveState = client.delete(path(postId, "save")) { seen(postId) }.decode()
 
     /**
      * `GET /api/posts/saved`: the viewer's saved posts, last saved first, 20 per page. Pass a page's
@@ -142,6 +153,7 @@ class PostsApi(private val client: HttpClient) {
     suspend fun publishReply(postId: String, input: PostInput): Post {
         require(input.quotedPostId == null) { "A reply can't quote a post" }
         return client.post(path(postId, "replies")) {
+            seen(postId)
             contentType(ContentType.Application.Json)
             setBody(input)
             timeout { requestTimeoutMillis = if (input.voiceToken != null) 15_000 else 20_000 }
@@ -193,6 +205,7 @@ class PostsApi(private val client: HttpClient) {
      */
     suspend fun vote(postId: String, optionIndex: Int): PostPoll =
         client.put(path(postId, "poll/vote")) {
+            seen(postId)
             contentType(ContentType.Application.Json)
             setBody(VoteRequest(optionIndex))
         }.decode<PollResult>().poll
