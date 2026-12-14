@@ -81,6 +81,11 @@ class VoiceChatsApi(private val client: HttpClient) {
         client.post("${path(postId)}/deafen") { json(Deafen(deafened)) }
     }
 
+    /** `POST /api/voice-chats/:postId/watching`: shows the others whose screens the viewer watches, by user id. */
+    suspend fun setWatching(postId: String, userIds: List<String>) {
+        client.post("${path(postId)}/watching") { json(Watching(userIds)) }
+    }
+
     /** `POST /api/voice-chats/:postId/mute/:userId`, for the host: mutes someone for everybody. */
     suspend fun setMuted(postId: String, userId: String, muted: Boolean) {
         client.post("${path(postId)}/mute/${userId.encodeURLPathPart()}") { json(Mute(muted)) }
@@ -111,6 +116,9 @@ class VoiceChatsApi(private val client: HttpClient) {
 
     @Serializable
     private data class Deafen(val deafened: Boolean)
+
+    @Serializable
+    private data class Watching(val watching: List<String>)
 
     @Serializable
     private data class Mute(val muted: Boolean)
