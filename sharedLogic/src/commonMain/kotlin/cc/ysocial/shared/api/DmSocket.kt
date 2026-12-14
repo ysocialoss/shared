@@ -38,6 +38,9 @@ sealed interface DmEvent {
     data class Event(val type: String, val payload: JsonObject) : DmEvent {
         /** A string field of the frame, e.g. `id` (conversation) or `userId` (typing). */
         fun string(name: String): String? = (payload[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+        /** Whether a yes-or-no field of the frame is set. */
+        fun flag(name: String): Boolean = (payload[name] as? JsonPrimitive)?.content == "true"
     }
 }
 
