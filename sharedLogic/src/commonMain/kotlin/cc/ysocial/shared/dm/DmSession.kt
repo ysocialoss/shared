@@ -474,6 +474,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
     suspend fun openNotification(notificationId: String, device: LocalDevice): OpenedNotification? {
         val preview = api.notificationPreview(notificationId, device) ?: return null
         val message = preview.message
+        if (message.senderId == userId) return null
         val directory = DmCrypto.verifyDirectory(message.senderId, preview.devices) ?: return null
         val sender = directory.verified[message.senderDeviceId] ?: return null
         if (!trust.acceptRoot(userId, directory.root)) return null
@@ -482,6 +483,8 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         } catch (_: Exception) {
             return null
         }
+        // Groups have many senders; a direct chat always has the same one.
+        if (!preview.group && !trust.pinConversation(userId, preview.conversationId, message.senderId)) return null
         return OpenedNotification(preview.conversationId, preview.group, preview.author, text)
     }
 
