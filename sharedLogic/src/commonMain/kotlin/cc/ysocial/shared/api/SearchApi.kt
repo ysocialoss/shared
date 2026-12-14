@@ -6,6 +6,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import kotlinx.serialization.Serializable
+import cc.ysocial.shared.contract.EveStar
+import cc.ysocial.shared.contract.EveStarOrNullSerializer
+import cc.ysocial.shared.contract.Paint
+import cc.ysocial.shared.contract.PaintOrNullSerializer
 
 /** Someone found by a search. */
 @Serializable
@@ -14,6 +18,10 @@ data class SearchUser(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val bio: String = "",
     val followerCount: Int = 0,
 )

@@ -6,6 +6,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import kotlinx.serialization.Serializable
+import cc.ysocial.shared.contract.EveStar
+import cc.ysocial.shared.contract.EveStarOrNullSerializer
+import cc.ysocial.shared.contract.Paint
+import cc.ysocial.shared.contract.PaintOrNullSerializer
 
 /** A topic and how many posts use it. [name] is lowercase, without `#`. */
 @Serializable
@@ -46,7 +50,11 @@ data class FoundUser(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val bio: String? = null,
 ) {
-    fun toUser(): User = User(id, handle, displayName, avatarUrl)
+    fun toUser(): User = User(id, handle, displayName, avatarUrl, paint, eveStar)
 }

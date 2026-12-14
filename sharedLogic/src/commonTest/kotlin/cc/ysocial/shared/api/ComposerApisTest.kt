@@ -235,7 +235,7 @@ class ComposerApisTest {
                 jsonHeaders,
             )
         })
-        assertEquals(listOf(FoundUser("u1", "anna", "Anna", null, "Hi")), api.people("An na"))
+        assertEquals(listOf(FoundUser("u1", "anna", "Anna", bio = "Hi")), api.people("An na"))
     }
 
     @Test

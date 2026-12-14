@@ -6,6 +6,10 @@ import dev.whyoleg.cryptography.algorithms.RSA
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import cc.ysocial.shared.contract.EveStar
+import cc.ysocial.shared.contract.EveStarOrNullSerializer
+import cc.ysocial.shared.contract.Paint
+import cc.ysocial.shared.contract.PaintOrNullSerializer
 
 /** The public half of a DM device: what others encrypt to and verify against. */
 interface DeviceKeys {
@@ -212,13 +216,17 @@ data class DmMember(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val role: String = "member",
     val status: String = "accepted",
     val joinedSequence: String = "0",
     /** Whether sends must include this member's devices; groups skip members who can't receive. */
     val receives: Boolean = true,
 ) {
-    fun toUser() = User(id, handle, displayName, avatarUrl)
+    fun toUser() = User(id, handle, displayName, avatarUrl, paint, eveStar)
 }
 
 /** An entry of `GET /conversations`. */

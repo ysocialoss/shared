@@ -90,8 +90,11 @@ data class ConversationContext(
     /** Someone invited us and we haven't answered. */
     val awaitingAnswer: Boolean get() = inviteStatus == InviteStatus.Pending && invitedBy != null && invitedBy != self.id
 
-    fun nameOf(userId: String): String? =
-        (members.find { it.id == userId }?.displayName) ?: former.find { it.id == userId }?.displayName
+    /** A member, or someone who left. */
+    fun userOf(userId: String): User? =
+        members.find { it.id == userId }?.toUser() ?: former.find { it.id == userId }
+
+    fun nameOf(userId: String): String? = userOf(userId)?.displayName
 }
 
 /** A message ready to show. [payload] is null when this device can't read it (or it's a system event). */

@@ -12,6 +12,8 @@ data class BlockedUser(
     val avatarUrl: String? = null,
     @Serializable(with = PaintOrNullSerializer::class)
     val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     /** ISO 8601. */
     val blockedAt: String,
 )

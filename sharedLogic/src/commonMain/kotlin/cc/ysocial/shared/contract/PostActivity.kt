@@ -19,6 +19,8 @@ data class PostActivityUser(
     val avatarUrl: String? = null,
     @Serializable(with = PaintOrNullSerializer::class)
     val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     /** In the quotes: their post that quotes this one. */
     val quoteId: String? = null,
     /** Among a poll's voters: the option they voted for. */

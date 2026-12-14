@@ -18,6 +18,8 @@ data class ConnectionUser(
     val avatarUrl: String? = null,
     @Serializable(with = PaintOrNullSerializer::class)
     val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val bio: String? = null,
     /** This is the viewer themself. */
     val isSelf: Boolean = false,
