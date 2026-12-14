@@ -133,6 +133,21 @@ data class Profile(
     /** Set when the account is banned; the tabs are empty then. */
     val bannedAt: String? = null,
     val banReason: String? = null,
+    /** Who banned them, if that's shown; [bannedByProfileHandle] when they have a profile to open. */
+    val bannedBy: String? = null,
+    val bannedByProfileHandle: String? = null,
+    @Serializable(with = GithubAccountOrNullSerializer::class)
+    val github: GithubAccount? = null,
+    /** Accounts elsewhere, in the order they were linked. */
+    @Serializable(with = ProfileConnectionListSerializer::class)
+    val connections: List<ProfileConnection> = emptyList(),
+    /** Websites they proved to own, e.g. `example.org`. */
+    val domains: List<String> = emptyList(),
+    @Serializable(with = ProfileBadgeListSerializer::class)
+    val badges: List<ProfileBadge> = emptyList(),
+    /** Advent rewards they show, see [AdventCosmetic]. */
+    @Serializable(with = AdventCosmeticListSerializer::class)
+    val cosmetics: List<AdventCosmetic> = emptyList(),
 ) {
     init {
         requireIsoTime(createdAt, "Profile.createdAt")

@@ -22,7 +22,10 @@ class ReportsApi(private val client: HttpClient) {
      * Fails with `ApiError(404, "post_not_found")`, `ApiError(409, "own_content")` for the viewer's
      * own posts, and `ApiError(429, "report_rate_limited")` after too many reports.
      */
-    suspend fun reportPost(postId: String, input: ReportInput): ReportResult {
+    suspend fun reportPost(postId: String, input: ReportInput): ReportResult = report(ReportTarget.post(postId), input)
+
+    /** `POST /api/reports` for anything that can be reported; see [reportPost]. */
+    suspend fun report(target: ReportTarget, input: ReportInput): ReportResult {
         require(input.isComplete) { "The report is incomplete" }
         val illegal = input.reason == ReportReason.Illegal
         return client.post("api/reports") {
@@ -31,7 +34,7 @@ class ReportsApi(private val client: HttpClient) {
                 ReportRequest(
                     reason = input.reason,
                     details = input.details.trim(),
-                    target = ReportTarget(type = "post", id = postId),
+                    target = target,
                     legalGround = input.legalGround.takeIf { illegal },
                     goodFaith = true.takeIf { illegal },
                 ),
@@ -40,8 +43,36 @@ class ReportsApi(private val client: HttpClient) {
     }
 }
 
+/** What's reported. */
 @Serializable
-private data class ReportTarget(val type: String, val id: String)
+@ConsistentCopyVisibility
+data class ReportTarget private constructor(
+    val type: String,
+    val id: String? = null,
+    val conversationId: String? = null,
+    val messageId: String? = null,
+    val messages: List<ReportedMessage>? = null,
+) {
+    companion object {
+        /** Messages before the reported one that may go along, at most. */
+        const val MAX_CONTEXT = 5
+
+        fun post(id: String) = ReportTarget("post", id = id)
+
+        fun user(id: String) = ReportTarget("user", id = id)
+
+        /**
+         * A chat message. The moderators can't read chats, so a readable copy goes along: [messages]
+         * ends with the reported one, after up to [MAX_CONTEXT] of the same person's before it.
+         */
+        fun message(conversationId: String, messages: List<ReportedMessage>) =
+            ReportTarget("message", conversationId = conversationId, messageId = messages.last().id, messages = messages)
+    }
+}
+
+/** A decrypted chat message in a report. */
+@Serializable
+data class ReportedMessage(val id: String, val text: String)
 
 @Serializable
 private data class ReportRequest(
