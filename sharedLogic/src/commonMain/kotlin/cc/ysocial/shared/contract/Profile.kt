@@ -116,6 +116,8 @@ data class Profile(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
     val bannerUrl: String? = null,
     /** The part of the banner image to show; null shows the whole image, centre-cropped to 3:1. */
     @Serializable(with = BannerCropOrNullSerializer::class)

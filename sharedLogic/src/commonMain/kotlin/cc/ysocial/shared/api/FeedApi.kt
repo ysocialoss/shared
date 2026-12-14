@@ -3,8 +3,14 @@ package cc.ysocial.shared.api
 import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.Serializable
 
@@ -36,7 +42,28 @@ class FeedApi(private val client: HttpClient) {
     /** `GET /api/topics/:name`: how many posts and replies use [topic]; 0 for one nobody has used. */
     suspend fun topicPostCount(topic: String): Int =
         client.get("api/topics/${topic.encodeURLPathPart()}").decode<TopicResponse>().topic.posts
+
+    /** `GET /api/feed/preferences`: whether the viewer's activity is used to suggest posts. */
+    suspend fun personalized(): Boolean = client.get("api/feed/preferences").decode<FeedPreferences>().personalize
+
+    /** `PATCH /api/feed/preferences`. Returns the setting as saved. */
+    suspend fun setPersonalized(personalize: Boolean): Boolean =
+        client.patch("api/feed/preferences") {
+            contentType(ContentType.Application.Json)
+            setBody(FeedPreferences(personalize))
+            timeout { requestTimeoutMillis = 10_000 }
+        }.decode<FeedPreferences>().personalize
+
+    /** `POST /api/feed/reset`: forgets what the viewer looked at. Returns how many records were deleted. */
+    suspend fun clearActivity(): Int =
+        client.post("api/feed/reset") { timeout { requestTimeoutMillis = 15_000 } }.decode<Cleared>().cleared
 }
+
+@Serializable
+private data class FeedPreferences(val personalize: Boolean)
+
+@Serializable
+private data class Cleared(val cleared: Int)
 
 @Serializable
 private data class TopicResponse(val topic: TopicTotal)
