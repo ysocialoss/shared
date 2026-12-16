@@ -210,6 +210,11 @@ data class Post(
     val mentions: List<PostMention> = emptyList(),
     /** The `#topics` the server counted for this post, lowercase. Others in the text stay plain. */
     val topics: List<String> = emptyList(),
+    /** "N friends liked this post" */
+    val friendLikes: Int = 0,
+    /** First few freinds that liked a post */
+    @Serializable(with = UserListSerializer::class)
+    val friendLikers: List<User> = emptyList(),
     /** In topic and search lists: the posts above this reply, root first. */
     @Serializable(with = PostListSerializer::class)
     val ancestors: List<Post> = emptyList(),
@@ -257,6 +262,8 @@ internal object BannerCropOrNullSerializer : OrNullSerializer<BannerCrop>(Banner
 internal object PostListSerializer : LenientListSerializer<Post>(Post.serializer())
 
 internal object PostOrNullSerializer : OrNullSerializer<Post>(Post.serializer())
+
+internal object UserListSerializer : LenientListSerializer<User>(User.serializer())
 
 internal object ReplyThreadListSerializer : LenientListSerializer<ReplyThread>(ReplyThread.serializer())
 
