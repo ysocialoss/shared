@@ -45,7 +45,6 @@ class FeedApi(private val client: HttpClient) {
      * for people who chose a personalised feed. [sessionId] is a UUID for this run of the app.
      */
     suspend fun sendEvents(sessionId: String, events: List<FeedEvent>) {
-        require(events.size in 1..MAX_FEED_EVENTS) { "a batch holds 1..$MAX_FEED_EVENTS events" }
         client.post("api/feed/events") {
             // Counts the app as a phone, not a desktop browser.
             header("Sec-CH-UA-Mobile", "?1")
@@ -70,24 +69,15 @@ class FeedApi(private val client: HttpClient) {
         client.get("api/topics/${topic.encodeURLPathPart()}").decode<TopicResponse>().topic.posts
 
     /** `GET /api/feed/preferences`: whether the viewer's activity is used to suggest posts. */
-    suspend fun personalized(): Boolean = preferences().personalize
-
-    /** `GET /api/feed/preferences`, with whether the viewer has answered the feed choice yet. */
-    suspend fun preferences(): FeedPreferences = client.get("api/feed/preferences").decode<FeedPreferences>()
+    suspend fun personalized(): Boolean = client.get("api/feed/preferences").decode<FeedPreferences>().personalize
 
     /** `PATCH /api/feed/preferences`. Returns the setting as saved. */
-    suspend fun setPersonalized(personalize: Boolean): Boolean = updatePreferences(personalize).personalize
-
-    /**
-     * `PATCH /api/feed/preferences`: answers the feed choice, or changes it. Turning it off deletes
-     * the recorded activity; [FeedPreferences.cleared] says how much.
-     */
-    suspend fun updatePreferences(personalize: Boolean): FeedPreferences =
+    suspend fun setPersonalized(personalize: Boolean): Boolean =
         client.patch("api/feed/preferences") {
             contentType(ContentType.Application.Json)
-            setBody(PreferencesRequest(personalize))
+            setBody(FeedPreferences(personalize))
             timeout { requestTimeoutMillis = 10_000 }
-        }.decode<FeedPreferences>()
+        }.decode<FeedPreferences>().personalize
 
     /** `POST /api/feed/reset`: forgets what the viewer looked at. Returns how many records were deleted. */
     suspend fun clearActivity(): Int =
@@ -97,7 +87,6 @@ class FeedApi(private val client: HttpClient) {
 /** Where in the app a post was seen. */
 @Serializable
 enum class FeedSurface(val id: String) {
-    @SerialName("for_you") ForYou("for_you"),
     @SerialName("following") Following("following"),
     @SerialName("latest") Latest("latest"),
     @SerialName("thread") Thread("thread"),
@@ -108,23 +97,23 @@ enum class FeedSurface(val id: String) {
     @SerialName("other") Other("other"),
 }
 
-/** A place in a feed: the [position] of a post on a [surface], from the feed request [requestId] (UUID). */
-data class FeedContext(val surface: FeedSurface, val position: Int? = null, val requestId: String? = null) {
+/** A place in a feed: the [position] of a post on a [surface]. */
+data class FeedContext(val surface: FeedSurface, val position: Int? = null) {
     /** As sent along when the viewer does something with the post. */
-    val header: String get() = "${surface.id} ${position ?: "-"} ${requestId ?: "-"}"
+    val header: String get() = "${surface.id} ${position ?: "-"} -"
 }
 
 @Serializable
-enum class FeedEventType(internal val needsDuration: Boolean = false) {
+enum class FeedEventType {
     /** A post was on screen; the value is its height in percent of the screen. */
     @SerialName("impression") Impression,
 
     /** How long it stayed on screen, in milliseconds. */
-    @SerialName("dwell") Dwell(needsDuration = true),
+    @SerialName("dwell") Dwell,
     @SerialName("open") Open,
 
     /** How long its own view was open, in milliseconds. */
-    @SerialName("detail_dwell") DetailDwell(needsDuration = true),
+    @SerialName("detail_dwell") DetailDwell,
     @SerialName("expand") Expand,
     @SerialName("spoiler") Spoiler,
     @SerialName("media_open") MediaOpen,
@@ -134,18 +123,14 @@ enum class FeedEventType(internal val needsDuration: Boolean = false) {
     @SerialName("profile_open") ProfileOpen,
 
     /** How long a voice message or song was played, in milliseconds. */
-    @SerialName("voice_play") VoicePlay(needsDuration = true),
+    @SerialName("voice_play") VoicePlay,
     @SerialName("share") Share,
 
     /** The detail is the topic's name. */
     @SerialName("topic_open") TopicOpen,
 }
 
-/**
- * Something the viewer did with a post in a feed. [at] is ISO 8601; [seq] counts up within a session.
- * [requestId] is the feed request the post came from (UUID), when known. Checked against the API's
- * rules when built, so an event the API would refuse fails here with an [IllegalArgumentException].
- */
+/** Something the viewer did with a post in a feed. [at] is ISO 8601; [seq] counts up within a session. */
 @Serializable
 data class FeedEvent(
     val type: FeedEventType,
@@ -156,42 +141,6 @@ data class FeedEvent(
     val value: Long? = null,
     val detail: String? = null,
     val at: String,
-    val requestId: String? = null,
-) {
-    init {
-        require(seq >= 0) { "seq must not be negative" }
-        require(position == null || position in 0..MAX_POSITION) { "position must be 0..$MAX_POSITION" }
-        require(value == null || value in 0..MAX_VALUE_MS) { "value must be 0..$MAX_VALUE_MS" }
-        require(postId != null || type == FeedEventType.TopicOpen) { "$type needs a postId" }
-        require(!type.needsDuration || value != null) { "$type needs a value" }
-        when (type) {
-            FeedEventType.LinkOpen ->
-                require(detail != null && detail.length <= MAX_DETAIL && DOMAIN.matches(detail)) { "link_open needs a domain as detail" }
-            FeedEventType.TopicOpen ->
-                require(!detail.isNullOrBlank() && detail.length <= MAX_DETAIL) { "topic_open needs a topic as detail" }
-            else -> require(detail == null) { "$type takes no detail" }
-        }
-    }
-
-    private companion object {
-        const val MAX_POSITION = 9_999
-        const val MAX_VALUE_MS = 3_600_000L
-        const val MAX_DETAIL = 253
-        val DOMAIN = Regex("""^[a-z0-9-]+(\.[a-z0-9-]+)*$""")
-    }
-}
-
-/** At most this many events go in one [FeedApi.sendEvents] call. */
-const val MAX_FEED_EVENTS = 50
-
-/** Whether the viewer's activity personalizes their feed. */
-@Serializable
-data class FeedPreferences(
-    val personalize: Boolean,
-    /** Whether the viewer has answered the feed choice yet. Always `true` after a change. */
-    val chosen: Boolean = true,
-    /** After a change only: how many recorded events were deleted (turning it off deletes them all). */
-    val cleared: Int? = null,
 )
 
 @Serializable
@@ -201,7 +150,7 @@ private data class FeedEvents(val sessionId: String, val client: String, val eve
 private data class TrendingTopics(val topics: List<TopicCount> = emptyList())
 
 @Serializable
-private data class PreferencesRequest(val personalize: Boolean)
+private data class FeedPreferences(val personalize: Boolean)
 
 @Serializable
 private data class Cleared(val cleared: Int)
