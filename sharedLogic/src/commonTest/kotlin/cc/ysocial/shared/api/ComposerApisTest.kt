@@ -223,4 +223,27 @@ class ComposerApisTest {
         assertEquals("tok", item.token)
         assertNull(item.width)
     }
+
+    @Test
+    fun peopleAreFoundThroughSearch() = runTest {
+        val api = SuggestionsApi(client { request ->
+            assertEquals("/api/search?type=users&q=An+na", request.url.encodedPathAndQuery.replace("%20", "+"))
+            respond(
+                """{"users": [{"id": "u1", "handle": "anna", "displayName": "Anna", "avatarUrl": null, "bio": "Hi", "followerCount": 2}],
+                    "nextCursor": null}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        })
+        assertEquals(listOf(FoundUser("u1", "anna", "Anna", bio = "Hi")), api.people("An na"))
+    }
+
+    @Test
+    fun voiceChatsTellWhetherTheyAreOn() = runTest {
+        val api = VoiceChatsApi(client { request ->
+            assertEquals("/api/voice-chats", request.url.encodedPath)
+            respond("""{"available": true}""", HttpStatusCode.OK, jsonHeaders)
+        })
+        assertEquals(true, api.available())
+    }
 }

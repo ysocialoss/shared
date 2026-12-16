@@ -50,4 +50,22 @@ class DmShareTest {
         assertEquals("https://ysocial.cc/posts/p1", ShareLinks.post("https://ysocial.cc/", "p1"))
         assertEquals("https://ysocial.cc/@whz", ShareLinks.profile("https://ysocial.cc", "@whz"))
     }
+
+    @Test
+    fun recentGroupsKeepsTheOnesJoined() {
+        val conversations = listOf(
+            Conversation("g1", kind = "group", name = "Pals"),
+            Conversation("c1"),
+            Conversation("g2", kind = "group", inviteStatus = InviteStatus.Pending),
+            Conversation("g3", kind = "group"),
+        )
+        assertEquals(listOf("g1", "g3"), DmSession.recentGroups(conversations).map { it.id })
+        assertEquals(listOf("g1"), DmSession.recentGroups(conversations, limit = 1).map { it.id })
+    }
+
+    @Test
+    fun aNoteGoesAboveTheSharedLink() {
+        assertEquals("https://ysocial.cc/@whz", DmSession.shareText("https://ysocial.cc/@whz", "  "))
+        assertEquals("Look\nhttps://ysocial.cc/@whz", DmSession.shareText("https://ysocial.cc/@whz", " Look "))
+    }
 }

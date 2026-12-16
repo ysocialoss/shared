@@ -6,6 +6,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import kotlinx.serialization.Serializable
+import cc.ysocial.shared.contract.EveStar
+import cc.ysocial.shared.contract.EveStarOrNullSerializer
+import cc.ysocial.shared.contract.Paint
+import cc.ysocial.shared.contract.PaintOrNullSerializer
 
 /** A topic and how many posts use it. [name] is lowercase, without `#`. */
 @Serializable
@@ -22,9 +26,35 @@ class SuggestionsApi(private val client: HttpClient) {
     suspend fun mentions(query: String): List<User> =
         client.get("api/profiles/suggestions") { parameter("q", query) }.decode<Users>().users
 
+    /** `GET /api/search?type=users&q=`: up to 20 accounts whose name or handle matches [query], best matches first. */
+    suspend fun people(query: String): List<FoundUser> =
+        client.get("api/search") {
+            parameter("type", "users")
+            parameter("q", query)
+        }.decode<Found>().users
+
+    @Serializable
+    private data class Found(val users: List<FoundUser> = emptyList())
+
     @Serializable
     private data class Topics(val topics: List<TopicCount> = emptyList())
 
     @Serializable
     private data class Users(val users: List<User> = emptyList())
+}
+
+/** Someone found by [SuggestionsApi.people]. */
+@Serializable
+data class FoundUser(
+    val id: String,
+    val handle: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
+    val bio: String? = null,
+) {
+    fun toUser(): User = User(id, handle, displayName, avatarUrl, paint, eveStar)
 }

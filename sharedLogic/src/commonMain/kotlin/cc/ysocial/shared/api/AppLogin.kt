@@ -27,12 +27,14 @@ class AppLogin private constructor(
     companion object {
         private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
-        fun start(baseUrl: String, redirectUri: String): AppLogin {
+        /** [invite] is the code of an invite link, which lets a new account in without waiting. */
+        fun start(baseUrl: String, redirectUri: String, invite: String? = null): AppLogin {
             val verifier = base64Url.encode(CryptoRand.Default.nextBytes(ByteArray(32)))
             val url = URLBuilder(baseUrl).apply {
                 appendPathSegments("auth", "login")
                 parameters.append("app_redirect", redirectUri)
                 parameters.append("code_challenge", challengeFor(verifier))
+                if (invite != null) parameters.append("invite", invite)
             }.buildString()
             return AppLogin(url, verifier)
         }

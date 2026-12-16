@@ -1,7 +1,11 @@
 package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
+import cc.ysocial.shared.contract.PostActivityType
+import cc.ysocial.shared.contract.PostTranslation
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.ApiError
 import cc.ysocial.shared.network.HttpClientFactory
 import cc.ysocial.shared.network.RetryPolicy
@@ -184,5 +188,153 @@ class PostsApiTest {
             listOf("https://api.example.com/api/posts/p1/link-previews", "https://api.example.com/api/posts/p1/link-previews?offset=4"),
             urls,
         )
+    }
+
+    @Test
+    fun saveAndPinUseTheirMethodsAndReturnTheNewState() = runTest {
+        val calls = mutableListOf<String>()
+        val api = api { request ->
+            calls += "${request.method.value} ${request.url.encodedPath}"
+            val on = request.method == HttpMethod.Put
+            val body = when (request.url.encodedPath.substringAfterLast('/')) {
+                "save" -> """{"saved": $on}"""
+                else -> """{"pinned": $on, "previousPinnedId": ${if (on) "\"p0\"" else "null"}}"""
+            }
+            respond(body, HttpStatusCode.OK, jsonHeaders)
+        }
+        assertEquals(SaveState(true), api.save("p1"))
+        assertEquals(SaveState(false), api.unsave("p1"))
+        assertEquals(PinState(true, "p0"), api.pin("p1"))
+        assertEquals(PinState(false, null), api.unpin("p1"))
+        assertEquals(
+            listOf("PUT /api/posts/p1/save", "DELETE /api/posts/p1/save", "PUT /api/posts/p1/pin", "DELETE /api/posts/p1/pin"),
+            calls,
+        )
+    }
+
+    @Test
+    fun savedPagesWithTheCursor() = runTest {
+        val api = api { request ->
+            assertEquals("https://api.example.com/api/posts/saved?cursor=abc", request.url.toString())
+            respond(
+                """{"posts": [{"id": "p1", "content": "Kept", "createdAt": "2026-12-07T18:00:00.000Z", "saved": true, "pinned": true,
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}}],
+                    "repostedBy": {}, "nextCursor": null}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val post = api.saved("abc").posts.single()
+        assertEquals(true, post.saved)
+        assertEquals(true, post.pinned)
+    }
+
+    @Test
+    fun editSendsTheTextAndReturnsThePost() = runTest {
+        val api = api { request ->
+            assertEquals(HttpMethod.Patch, request.method)
+            assertEquals("/api/posts/p1", request.url.encodedPath)
+            assertEquals("""{"content":"Fixed"}""", request.body.toByteArray().decodeToString())
+            respond(
+                """{"post": {"id": "p1", "content": "Fixed", "createdAt": "2026-12-07T18:00:00.000Z", "editedAt": "2026-12-07T18:05:00.000Z",
+                    "editExpiresAt": "2026-12-07T18:15:00.000Z",
+                    "author": {"id": "u1", "handle": "ytest", "displayName": "ytest", "avatarUrl": null}},
+                    "serverNow": "2026-12-07T18:05:00.000Z"}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val post = api.edit("p1", "Fixed")
+        assertEquals("Fixed", post.content)
+        assertEquals(post.createdAtMillis + 15 * 60_000, post.editExpiresAtMillis)
+    }
+
+    @Test
+    fun editAfterTheWindowFails() = runTest {
+        val api = api { respond("""{"error": "edit_window_expired"}""", HttpStatusCode.Conflict, jsonHeaders) }
+        assertEquals("edit_window_expired", assertFailsWith<ApiError> { api.edit("p1", "Late") }.code)
+    }
+
+    @Test
+    fun deleteAcceptsAnEmptyAnswerAndReportsFailures() = runTest {
+        val calls = mutableListOf<String>()
+        val api = api { request ->
+            calls += "${request.method.value} ${request.url.encodedPath}"
+            if (request.url.encodedPath.endsWith("p1")) respond("", HttpStatusCode.NoContent)
+            else respond("""{"error": "not_post_author"}""", HttpStatusCode.Forbidden, jsonHeaders)
+        }
+        api.delete("p1")
+        assertEquals("not_post_author", assertFailsWith<ApiError> { api.delete("p2") }.code)
+        assertEquals(listOf("DELETE /api/posts/p1", "DELETE /api/posts/p2"), calls)
+    }
+
+    @Test
+    fun voteSendsTheOptionAndReturnsTheNewResults() = runTest {
+        val api = api { request ->
+            assertEquals("PUT /api/posts/p1/poll/vote", "${request.method.value} ${request.url.encodedPath}")
+            assertEquals("""{"optionIndex":1}""", request.body.toByteArray().decodeToString())
+            respond(
+                """{"poll": {"title": "Tea?", "options": [{"label": "Yes", "votes": 1}, {"label": "No", "votes": 3}],
+                    "anonymous": false, "selectedOption": 1}}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val poll = api.vote("p1", 1)
+        assertEquals(1, poll.selectedOption)
+        assertEquals(4, poll.totalVotes)
+    }
+
+    @Test
+    fun activityAndVotersListPeople() = runTest {
+        val urls = mutableListOf<String>()
+        val api = api { request ->
+            urls += request.url.encodedPathAndQuery
+            val extra = if ("voters" in request.url.encodedPath) """"optionLabel": "Yes"""" else """"quoteId": "q1""""
+            respond(
+                """{"users": [{"id": "u1", "handle": "kit", "displayName": "Kit", "avatarUrl": null, $extra}, {"id": 4}],
+                    "nextCursor": "n"}""",
+                HttpStatusCode.OK,
+                jsonHeaders,
+            )
+        }
+        val quotes = api.activity("p1", PostActivityType.Quotes)
+        assertEquals(listOf("q1"), quotes.users.map { it.quoteId })
+        assertEquals("n", quotes.nextCursor)
+        api.activity("p1", PostActivityType.Likes, "n")
+        assertEquals("Yes", api.voters("p1", listOf(0, 2)).users.single().optionLabel)
+        assertEquals(
+            listOf(
+                "/api/posts/p1/activity?type=quotes",
+                "/api/posts/p1/activity?type=likes&cursor=n",
+                "/api/posts/p1/poll/voters?option=0&option=2",
+            ),
+            urls,
+        )
+    }
+
+    @Test
+    fun translateSendsTheLanguageAndReturnsTheText() = runTest {
+        val api = api { request ->
+            assertEquals("POST /api/posts/p1/translate", "${request.method.value} ${request.url.encodedPath}")
+            assertEquals("""{"target":"de"}""", request.body.toByteArray().decodeToString())
+            respond("""{"text": "Hallo", "source": "en", "target": "de", "translated": true}""", HttpStatusCode.OK, jsonHeaders)
+        }
+        assertEquals(PostTranslation("Hallo", "en", "de", true), api.translate("p1", "de"))
+    }
+
+    @Test
+    fun aVoiceChatIsStartedWithItsPost() = runTest {
+        val api = api { request ->
+            assertEquals(
+                """{"content":"Late night","voiceChat":{"audience":"public","inviteeIds":[]}}""",
+                request.body.toByteArray().decodeToString(),
+            )
+            respond("""{"error": "voice_chat_already_live"}""", HttpStatusCode.Conflict, jsonHeaders)
+        }
+        val failure = assertFailsWith<ApiError> {
+            api.publish(PostInput("Late night", voiceChat = VoiceChatInput(VoiceChatAudience.Everyone, emptyList())))
+        }
+        assertEquals("voice_chat_already_live", failure.code)
     }
 }

@@ -6,6 +6,10 @@ import dev.whyoleg.cryptography.algorithms.RSA
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import cc.ysocial.shared.contract.EveStar
+import cc.ysocial.shared.contract.EveStarOrNullSerializer
+import cc.ysocial.shared.contract.Paint
+import cc.ysocial.shared.contract.PaintOrNullSerializer
 
 /** The public half of a DM device: what others encrypt to and verify against. */
 interface DeviceKeys {
@@ -158,11 +162,24 @@ data class SystemEvent(
     val actorId: String,
     val targetIds: List<String> = emptyList(),
     val name: String? = null,
+    val callId: String? = null,
+    /** For [CALL]: how the call went, from the message. */
+    val call: CallStatus? = null,
 ) {
     companion object {
+        /** [actorId] started a call. */
+        const val CALL = "call"
+
         /** [actorId] reset their chat identity: their security code changed. Never shown to them. */
         const val IDENTITY_CHANGED = "identity_changed"
     }
+}
+
+/** A call in the chat history: [endedAt] is null while it's going on, [joinedIds] is who was ever in it. */
+@Serializable
+data class CallStatus(val startedAt: String, val endedAt: String? = null, val joinedIds: List<String> = emptyList()) {
+    val lastedSeconds: Long?
+        get() = endedAt?.let { (Instant.parse(it) - Instant.parse(startedAt)).inWholeSeconds.coerceAtLeast(0) }
 }
 
 @Serializable
@@ -183,6 +200,8 @@ data class WireMessage(
     val signature: String = "",
     val kind: String = "user",
     val system: SystemEvent? = null,
+    /** For a [SystemEvent.CALL]: how the call went. */
+    val call: CallStatus? = null,
     val envelope: String? = null,
     val sequence: String,
     val createdAt: String,
@@ -212,13 +231,17 @@ data class DmMember(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val role: String = "member",
     val status: String = "accepted",
     val joinedSequence: String = "0",
     /** Whether sends must include this member's devices; groups skip members who can't receive. */
     val receives: Boolean = true,
 ) {
-    fun toUser() = User(id, handle, displayName, avatarUrl)
+    fun toUser() = User(id, handle, displayName, avatarUrl, paint, eveStar)
 }
 
 /** An entry of `GET /conversations`. */
@@ -235,7 +258,18 @@ data class Conversation(
     val requestSent: Int = 0,
     val invitedBy: String? = null,
     val inviteStatus: InviteStatus = InviteStatus.Accepted,
+    /** No notifications and no ringing. */
+    val muted: Boolean = false,
 ) {
+    /** A request or group invite that [userId] hasn't answered. */
+    fun isRequestFor(userId: String): Boolean = inviteStatus == InviteStatus.Pending && invitedBy != userId
+
+    /** [userId] declined it, which blocks the other person here. */
+    fun isBlockedBy(userId: String): Boolean = inviteStatus == InviteStatus.Declined && invitedBy != userId
+
+    /** Has unread messages in a chat that [userId] is in. */
+    fun isUnreadFor(userId: String): Boolean = unread > 0 && !isRequestFor(userId) && !isBlockedBy(userId)
+
     val isGroup: Boolean get() = kind == "group"
     val lastMessageAtMillis: Long? get() = lastMessageAt?.let { Instant.parse(it).toEpochMilliseconds() }
 }

@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.Serializable
 
 /** Public profiles. Works signed out; signed in, it includes whether the viewer follows them. */
 class ProfilesApi(private val client: HttpClient) {
@@ -47,11 +48,25 @@ class ProfilesApi(private val client: HttpClient) {
             parameter("cursor", cursor)
         }.decode()
 
+    /**
+     * `GET /api/connections/twitch/live`: which of [handles] are live on Twitch, with their Twitch
+     * login. At most 50 at once; the server checks about once a minute.
+     */
+    suspend fun twitchLive(handles: List<String>): Map<String, String> =
+        client.get("api/connections/twitch/live") { parameter("handles", handles.joinToString(",")) }
+            .decode<TwitchLive>().live.mapValues { it.value.login }
+
     /** `PUT /api/profiles/:handle/follow`. Needs a signed-in, approved account. */
     suspend fun follow(handle: String): FollowState = client.put(path(handle) + "/follow").decode()
 
     /** `DELETE /api/profiles/:handle/follow`. */
     suspend fun unfollow(handle: String): FollowState = client.delete(path(handle) + "/follow").decode()
+
+    @Serializable
+    private data class TwitchLive(val live: Map<String, TwitchLogin> = emptyMap())
+
+    @Serializable
+    private data class TwitchLogin(val login: String)
 
     private fun path(handle: String) = "api/profiles/${handle.encodeURLPathPart()}"
 }

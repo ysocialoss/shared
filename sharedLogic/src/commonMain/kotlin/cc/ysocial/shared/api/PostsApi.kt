@@ -1,21 +1,31 @@
 package cc.ysocial.shared.api
 
+import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.Post
+import cc.ysocial.shared.contract.PostActivityPage
+import cc.ysocial.shared.contract.PostActivityType
 import cc.ysocial.shared.contract.PostEdits
 import cc.ysocial.shared.contract.PostLinkPreviews
+import cc.ysocial.shared.contract.PostPoll
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
+import cc.ysocial.shared.contract.PostTranslation
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.network.decode
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
-import io.ktor.client.plugins.timeout
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -29,23 +39,73 @@ import kotlinx.serialization.Serializable
  * Common failures: `ApiError(401, "sign_in_required")`, `ApiError(403, "approval_required")` on the
  * waitlist, `ApiError(404, "post_not_found")`, and `429` when rate limited.
  */
-class PostsApi(private val client: HttpClient) {
+class PostsApi(
+    private val client: HttpClient,
+    /** Where in a feed the viewer last saw a post, see [FeedContext.header]; null when that isn't tracked. */
+    private val seenAt: (postId: String) -> String? = { null },
+) {
+    private fun HttpRequestBuilder.seen(postId: String) {
+        seenAt(postId)?.let { header("X-Feed-Context", it) }
+    }
+
 
     /** `PUT /api/posts/:id/like` */
-    suspend fun like(postId: String): LikeState = client.put(path(postId, "like")).decode()
+    suspend fun like(postId: String): LikeState = client.put(path(postId, "like")) { seen(postId) }.decode()
 
     /** `DELETE /api/posts/:id/like` */
-    suspend fun unlike(postId: String): LikeState = client.delete(path(postId, "like")).decode()
+    suspend fun unlike(postId: String): LikeState = client.delete(path(postId, "like")) { seen(postId) }.decode()
 
     /** `PUT /api/posts/:id/repost`, visible to everyone. */
     suspend fun repost(postId: String): RepostState =
         client.put(path(postId, "repost")) {
+            seen(postId)
             contentType(ContentType.Application.Json)
             setBody(RepostRequest(audience = "public"))
         }.decode()
 
     /** `DELETE /api/posts/:id/repost` */
-    suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")).decode()
+    suspend fun unrepost(postId: String): RepostState = client.delete(path(postId, "repost")) { seen(postId) }.decode()
+
+    /** `PUT /api/posts/:id/save`: keeps the post in the viewer's [saved] posts. */
+    suspend fun save(postId: String): SaveState = client.put(path(postId, "save")) { seen(postId) }.decode()
+
+    /** `DELETE /api/posts/:id/save` */
+    suspend fun unsave(postId: String): SaveState = client.delete(path(postId, "save")) { seen(postId) }.decode()
+
+    /**
+     * `GET /api/posts/saved`: the viewer's saved posts, last saved first, 20 per page. Pass a page's
+     * `nextCursor` to get the one after it.
+     */
+    suspend fun saved(cursor: String? = null): FeedPage =
+        client.get("api/posts/saved") { cursor?.let { parameter("cursor", it) } }.decode()
+
+    /**
+     * `PUT /api/posts/:id/pin`: pins one of the viewer's own posts to their profile, in place of the
+     * one pinned before. Replies can't be pinned: `ApiError(400, "invalid_pin")`.
+     */
+    suspend fun pin(postId: String): PinState = client.put(path(postId, "pin")).decode()
+
+    /** `DELETE /api/posts/:id/pin` */
+    suspend fun unpin(postId: String): PinState = client.delete(path(postId, "pin")).decode()
+
+    /**
+     * `PATCH /api/posts/:id`: changes the text of one of the viewer's own posts and returns the post
+     * as it is now. Only possible until [Post.editExpiresAt]; later it fails with
+     * `ApiError(409, "edit_window_expired")`. See [cc.ysocial.shared.composer.PostComposer.canSaveEdit].
+     */
+    suspend fun edit(postId: String, content: String): Post =
+        client.patch("api/posts/${postId.encodeURLPathPart()}") {
+            contentType(ContentType.Application.Json)
+            setBody(EditRequest(content))
+        }.decode<SinglePost>().post
+
+    /**
+     * `DELETE /api/posts/:id`: permanently deletes one of the viewer's own posts and every reply in
+     * its thread.
+     */
+    suspend fun delete(postId: String) {
+        client.delete("api/posts/${postId.encodeURLPathPart()}")
+    }
 
     /**
      * `POST /api/posts` with text only: a new top-level post. [content] is trimmed by the server
@@ -67,7 +127,9 @@ class PostsApi(private val client: HttpClient) {
      * [PostInput.clientId] (a UUID) when retrying so the post isn't created twice.
      *
      * Fails like [create], and with e.g. `ApiError(400, "invalid_gif_selection")` or
-     * `"invalid_voice_selection"` when a token expired.
+     * `"invalid_voice_selection"` when a token expired. A voice chat can fail with
+     * `ApiError(409, "voice_chat_already_live")`, `ApiError(400, "invalid_voice_chat_invitees")` or
+     * `ApiError(503, "voice_chats_unavailable")`.
      */
     suspend fun publish(input: PostInput): Post =
         client.post("api/posts") {
@@ -91,6 +153,7 @@ class PostsApi(private val client: HttpClient) {
     suspend fun publishReply(postId: String, input: PostInput): Post {
         require(input.quotedPostId == null) { "A reply can't quote a post" }
         return client.post(path(postId, "replies")) {
+            seen(postId)
             contentType(ContentType.Application.Json)
             setBody(input)
             timeout { requestTimeoutMillis = if (input.voiceToken != null) 15_000 else 20_000 }
@@ -135,6 +198,52 @@ class PostsApi(private val client: HttpClient) {
         return client.get(path(postId, "link-previews")) { if (offset > 0) parameter("offset", offset) }.decode()
     }
 
+    /**
+     * `PUT /api/posts/:id/poll/vote`: votes for the option at [optionIndex] and returns the poll's
+     * new results. Voting again moves the vote; it can't be taken back. Fails with
+     * `ApiError(404, "poll_not_found")` or `ApiError(400, "invalid_poll_option")`.
+     */
+    suspend fun vote(postId: String, optionIndex: Int): PostPoll =
+        client.put(path(postId, "poll/vote")) {
+            seen(postId)
+            contentType(ContentType.Application.Json)
+            setBody(VoteRequest(optionIndex))
+        }.decode<PollResult>().poll
+
+    /**
+     * `GET /api/posts/:id/activity`: who liked, reposted or quoted the post, 50 per page. Pass a
+     * page's `nextCursor` to get the one after it. Works signed out.
+     */
+    suspend fun activity(postId: String, type: PostActivityType, cursor: String? = null): PostActivityPage =
+        client.get(path(postId, "activity")) {
+            parameter("type", type.path)
+            cursor?.let { parameter("cursor", it) }
+        }.decode()
+
+    /**
+     * `GET /api/posts/:id/poll/voters`: who voted for what, 50 per page; with [options] only those
+     * who picked one of them. Anonymous polls don't tell: `ApiError(403, "poll_is_anonymous")`.
+     */
+    suspend fun voters(postId: String, options: Collection<Int> = emptyList(), cursor: String? = null): PostActivityPage =
+        client.get(path(postId, "poll/voters")) {
+            options.forEach { parameter("option", it) }
+            cursor?.let { parameter("cursor", it) }
+        }.decode()
+
+    /**
+     * `POST /api/posts/:id/translate`: the post's text in [target], a language code such as `en`.
+     * Only where [cc.ysocial.shared.contract.Session.Active.translation] says so. Fails with
+     * `ApiError(503, "translate_unavailable")` or `"translate_busy"`, `ApiError(422,
+     * "translate_unsupported")` for a language the server can't translate to or from, and
+     * `ApiError(429, "translate_limit")`.
+     */
+    suspend fun translate(postId: String, target: String): PostTranslation =
+        client.post(path(postId, "translate")) {
+            contentType(ContentType.Application.Json)
+            setBody(TranslateRequest(target))
+            timeout { requestTimeoutMillis = 30_000 }
+        }.decode()
+
     private fun path(postId: String, action: String) = "api/posts/${postId.encodeURLPathPart()}/$action"
 }
 
@@ -157,6 +266,8 @@ data class PostInput(
     val attachmentIds: List<String> = emptyList(),
     val poll: PollInput? = null,
     val quotedPostId: String? = null,
+    /** Starts a voice chat; [content] is its title. Can't be combined with media, a poll or a quote. */
+    val voiceChat: VoiceChatInput? = null,
 )
 
 @Serializable
@@ -164,6 +275,18 @@ private data class RepostRequest(val audience: String)
 
 @Serializable
 private data class TextPostRequest(val content: String, val clientId: String? = null)
+
+@Serializable
+private data class VoteRequest(val optionIndex: Int)
+
+@Serializable
+private data class TranslateRequest(val target: String)
+
+@Serializable
+private data class PollResult(val poll: PostPoll)
+
+@Serializable
+private data class EditRequest(val content: String)
 
 @Serializable
 private data class CreatedPost(val post: Post)

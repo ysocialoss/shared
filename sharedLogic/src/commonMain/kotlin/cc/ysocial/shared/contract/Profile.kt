@@ -116,6 +116,10 @@ data class Profile(
     val handle: String,
     val displayName: String,
     val avatarUrl: String? = null,
+    @Serializable(with = PaintOrNullSerializer::class)
+    val paint: Paint? = null,
+    @Serializable(with = EveStarOrNullSerializer::class)
+    val eveStar: EveStar? = null,
     val bannerUrl: String? = null,
     /** The part of the banner image to show; null shows the whole image, centre-cropped to 3:1. */
     @Serializable(with = BannerCropOrNullSerializer::class)
@@ -129,6 +133,21 @@ data class Profile(
     /** Set when the account is banned; the tabs are empty then. */
     val bannedAt: String? = null,
     val banReason: String? = null,
+    /** Who banned them, if that's shown; [bannedByProfileHandle] when they have a profile to open. */
+    val bannedBy: String? = null,
+    val bannedByProfileHandle: String? = null,
+    @Serializable(with = GithubAccountOrNullSerializer::class)
+    val github: GithubAccount? = null,
+    /** Accounts elsewhere, in the order they were linked. */
+    @Serializable(with = ProfileConnectionListSerializer::class)
+    val connections: List<ProfileConnection> = emptyList(),
+    /** Websites they proved to own, e.g. `example.org`. */
+    val domains: List<String> = emptyList(),
+    @Serializable(with = ProfileBadgeListSerializer::class)
+    val badges: List<ProfileBadge> = emptyList(),
+    /** Advent rewards they show, see [AdventCosmetic]. */
+    @Serializable(with = AdventCosmeticListSerializer::class)
+    val cosmetics: List<AdventCosmetic> = emptyList(),
 ) {
     init {
         requireIsoTime(createdAt, "Profile.createdAt")
@@ -150,6 +169,8 @@ data class Post(
     val createdAt: String,
     /** Set when the text was edited after posting. ISO 8601. */
     val editedAt: String? = null,
+    /** Until when the author can still edit the text, 15 minutes after posting. ISO 8601. */
+    val editExpiresAt: String? = null,
     /** The post this one replies to, if any. */
     val parentId: String? = null,
     /** Who [parentId] is by; null for top-level posts and when the parent is hidden. */
@@ -163,6 +184,10 @@ data class Post(
     /** Whether the viewer has liked / reposted it. */
     val liked: Boolean = false,
     val reposted: Boolean = false,
+    /** Whether the viewer has saved it. Only they can see that. */
+    val saved: Boolean = false,
+    /** Whether the author has pinned it to their profile. */
+    val pinned: Boolean = false,
     val imageIds: List<String> = emptyList(),
     @SerialName("images")
     @Serializable(with = PostImageListSerializer::class)
@@ -185,6 +210,17 @@ data class Post(
     val mentions: List<PostMention> = emptyList(),
     /** The `#topics` the server counted for this post, lowercase. Others in the text stay plain. */
     val topics: List<String> = emptyList(),
+    /** "N friends liked this post" */
+    val friendLikes: Int = 0,
+    /** First few freinds that liked a post */
+    @Serializable(with = UserListSerializer::class)
+    val friendLikers: List<User> = emptyList(),
+    /** In topic and search lists: the posts above this reply, root first. */
+    @Serializable(with = PostListSerializer::class)
+    val ancestors: List<Post> = emptyList(),
+    /** In feeds: the author's own first reply to this post. */
+    @Serializable(with = PostOrNullSerializer::class)
+    val selfReply: Post? = null,
 ) {
     init {
         requireIsoTime(createdAt, "Post.createdAt")
@@ -195,6 +231,9 @@ data class Post(
 
     /** When the text was last edited, in milliseconds since the epoch, or null if never. */
     val editedAtMillis: Long? get() = editedAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+
+    /** Until when the author can still edit the text, in milliseconds since the epoch, or null if unknown. */
+    val editExpiresAtMillis: Long? get() = editExpiresAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
 
     /** The attached images, in order, with their size and placeholder where known. */
     val images: List<PostImage> get() = attachedImages(imageIds, imageDetails)
@@ -224,6 +263,8 @@ internal object PostListSerializer : LenientListSerializer<Post>(Post.serializer
 
 internal object PostOrNullSerializer : OrNullSerializer<Post>(Post.serializer())
 
+internal object UserListSerializer : LenientListSerializer<User>(User.serializer())
+
 internal object ReplyThreadListSerializer : LenientListSerializer<ReplyThread>(ReplyThread.serializer())
 
 /** One version of a post's text, newest first in [PostEdits]. */
@@ -252,3 +293,14 @@ data class LikeState(val likes: Int, val liked: Boolean)
 /** A post's public repost count after reposting or undoing it; [reposted] is the viewer's own. */
 @Serializable
 data class RepostState(val reposts: Int, val reposted: Boolean)
+
+/** Whether the viewer has saved a post, after saving or unsaving it. */
+@Serializable
+data class SaveState(val saved: Boolean)
+
+/**
+ * Whether a post is pinned, after pinning or unpinning it. A profile has one pinned post: pinning
+ * another takes its place, and [previousPinnedId] is the one that was pinned before.
+ */
+@Serializable
+data class PinState(val pinned: Boolean, val previousPinnedId: String? = null)

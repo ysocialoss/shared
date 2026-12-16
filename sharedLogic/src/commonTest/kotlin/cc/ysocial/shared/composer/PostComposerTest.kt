@@ -1,6 +1,9 @@
 package cc.ysocial.shared.composer
 
 import cc.ysocial.shared.api.DraftPoll
+import cc.ysocial.shared.api.PostInput
+import cc.ysocial.shared.api.VoiceChatAudience
+import cc.ysocial.shared.api.VoiceChatInput
 import cc.ysocial.shared.api.PollInput
 import kotlin.random.Random
 import kotlin.test.Test
@@ -142,5 +145,28 @@ class PostComposerTest {
         val first = ComposerInspiration.pick(random = Random(1))
         repeat(20) { assertNotEquals(first, ComposerInspiration.pick(not = first, random = Random(it))) }
         assertEquals("„Become who you are.“", ComposerInspiration.label("Become who you are."))
+    }
+
+    @Test
+    fun editsNeedAChangeAndSomethingLeft() {
+        assertFalse(PostComposer.canSaveEdit("Hi", " Hi ", hasAttachment = false))
+        assertTrue(PostComposer.canSaveEdit("Hi", "Hi!", hasAttachment = false))
+        assertFalse(PostComposer.canSaveEdit("Hi", " ", hasAttachment = false))
+        assertTrue(PostComposer.canSaveEdit("Hi", " ", hasAttachment = true))
+        assertFalse(PostComposer.canSaveEdit("Hi", "x".repeat(PostComposer.LIMIT + 1), hasAttachment = false))
+    }
+
+    @Test
+    fun aVoiceChatNeedsATitleAndSomeoneWhoCanJoin() {
+        val friends = VoiceChatAudience.Friends
+        assertEquals(
+            PostInput("Late night", voiceChat = VoiceChatInput("friends", listOf("a"))),
+            PostComposer.voiceChatPost("  Late \n night ", friends, listOf("a", "a")),
+        )
+        assertEquals(null, PostComposer.voiceChatPost("  ", friends, emptyList()))
+        assertEquals(null, PostComposer.voiceChatPost("x".repeat(2001), friends, emptyList()))
+        assertEquals(null, PostComposer.voiceChatPost("Hi", VoiceChatAudience.People, emptyList()))
+        assertEquals("people", PostComposer.voiceChatPost("Hi", VoiceChatAudience.People, listOf("a"))?.voiceChat?.audience)
+        assertEquals(null, PostComposer.voiceChatPost("Hi", friends, List(51) { "$it" }))
     }
 }

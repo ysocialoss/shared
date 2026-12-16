@@ -2,6 +2,8 @@ package cc.ysocial.shared.composer
 
 import cc.ysocial.shared.api.DraftPoll
 import cc.ysocial.shared.api.PollInput
+import cc.ysocial.shared.api.PostInput
+import cc.ysocial.shared.api.VoiceChatAudience
 import cc.ysocial.shared.api.fromPlain
 import cc.ysocial.shared.api.plainObject
 import cc.ysocial.shared.api.toPlain
@@ -65,6 +67,20 @@ class PostComposerJs private constructor() {
         @JsStatic
         fun pollInput(poll: dynamic): dynamic =
             PostComposer.pollInput(draftPoll(poll))?.let { toPlain(PollInput.serializer(), it) }
+
+        /** Most people a voice chat can be started with. */
+        @JsStatic
+        val VOICE_CHAT_INVITE_MAX: Int = PostComposer.VOICE_CHAT_INVITE_MAX
+
+        /**
+         * The `PostInput` that starts a voice chat, or `null` when it can't start yet. [audience] is
+         * `"people"` (only those invited, so it needs someone), `"friends"` or `"public"`.
+         */
+        @JsStatic
+        fun voiceChatPost(title: String, audience: String, inviteeIds: Array<String> = emptyArray()): dynamic {
+            val who = requireNotNull(VoiceChatAudience.entries.find { it.id == audience }) { "Unknown audience: $audience" }
+            return PostComposer.voiceChatPost(title, who, inviteeIds.toList())?.let { toPlain(PostInput.serializer(), it) }
+        }
 
         /**
          * Whether [state] can be posted. [state] is `{ text, canPost?, hasGif?, hasSong?, hasVoice?,

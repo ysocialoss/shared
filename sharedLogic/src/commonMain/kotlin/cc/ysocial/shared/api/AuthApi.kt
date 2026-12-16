@@ -25,6 +25,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import io.ktor.client.request.delete
 
 /**
  * The signed-in session: reading it, finishing onboarding, accepting terms and signing out.
@@ -59,6 +60,15 @@ class AuthApi(
             contentType(ContentType.Application.Json)
             setBody(OnboardRequest(handle, pronouns, displayName, acceptTerms = true, ageConfirmed = true))
         }.decode<OnboardResponse>().user
+
+    /**
+     * `DELETE /auth/me`: deletes a sign-up that wasn't finished, with everything the sign-in
+     * brought along. Accounts with a profile are deleted with [AccountApi.deleteAccount].
+     */
+    suspend fun discardSignup() {
+        client.delete("auth/me") { timeout { requestTimeoutMillis = SETTING_TIMEOUT_MS } }
+        tokenStore?.set(null)
+    }
 
     suspend fun acceptTerms(version: String) {
         client.post("auth/terms") {

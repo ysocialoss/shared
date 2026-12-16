@@ -90,8 +90,11 @@ data class ConversationContext(
     /** Someone invited us and we haven't answered. */
     val awaitingAnswer: Boolean get() = inviteStatus == InviteStatus.Pending && invitedBy != null && invitedBy != self.id
 
-    fun nameOf(userId: String): String? =
-        (members.find { it.id == userId }?.displayName) ?: former.find { it.id == userId }?.displayName
+    /** A member, or someone who left. */
+    fun userOf(userId: String): User? =
+        members.find { it.id == userId }?.toUser() ?: former.find { it.id == userId }
+
+    fun nameOf(userId: String): String? = userOf(userId)?.displayName
 }
 
 /** A message ready to show. [payload] is null when this device can't read it (or it's a system event). */
@@ -262,7 +265,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
             }
             DmMessage(
                 message.id, message.senderId, message.sequence, message.createdAt, message.editedAt,
-                message.reactions, message.votes, message.readBy, message.system, payload,
+                message.reactions, message.votes, message.readBy, message.system?.copy(call = message.call), payload,
             )
         }
 
@@ -377,6 +380,29 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         }
     }
 
+    /**
+     * Shares the messages of a group that [actor] can open with [target], a device of someone who
+     * joined later. Returns how many were shared.
+     */
+    suspend fun shareGroupHistory(actor: LocalDevice, conversationId: String, target: DeviceKeys): Int {
+        var after: String? = null
+        var shared = 0
+        while (true) {
+            val page = api.groupBackfill(actor, conversationId, target.id, after)
+            val items = page.messages.mapNotNull { message ->
+                try {
+                    EnvelopeItem(message.id, DmCrypto.rewrapForMember(actor, target, message))
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (items.isNotEmpty()) shared += api.uploadGroupEnvelopes(actor, conversationId, target.id, items)
+            val last = page.messages.lastOrNull()
+            if (!page.more || last == null) return shared
+            after = last.sequence
+        }
+    }
+
     /** The account's own security code, to compare with contacts. */
     fun ownCode(ready: DeviceState.Ready): String? =
         ready.devices.firstOrNull { it.root }?.let { DmCrypto.formatCode(DmCrypto.fingerprint(it)) }
@@ -448,6 +474,7 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
     suspend fun openNotification(notificationId: String, device: LocalDevice): OpenedNotification? {
         val preview = api.notificationPreview(notificationId, device) ?: return null
         val message = preview.message
+        if (message.senderId == userId) return null
         val directory = DmCrypto.verifyDirectory(message.senderId, preview.devices) ?: return null
         val sender = directory.verified[message.senderDeviceId] ?: return null
         if (!trust.acceptRoot(userId, directory.root)) return null
@@ -456,6 +483,8 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
         } catch (_: Exception) {
             return null
         }
+        // Groups have many senders; a direct chat always has the same one.
+        if (!preview.group && !trust.pinConversation(userId, preview.conversationId, message.senderId)) return null
         return OpenedNotification(preview.conversationId, preview.group, preview.author, text)
     }
 
@@ -475,6 +504,17 @@ class DmSession(val api: DmApi, val trust: DmTrust, val userId: String) {
                         conversation.requestSent < REQUEST_LIMIT)
                 conversation.peer.takeIf { !conversation.isGroup && canWrite }
             }.take(limit)
+
+        /** Group chats to share to: the ones joined, most recent first. */
+        fun recentGroups(conversations: List<Conversation>, limit: Int = 6): List<Conversation> =
+            conversations.filter { it.isGroup && it.inviteStatus == InviteStatus.Accepted }.take(limit)
+
+        /** What sharing [link] sends: with a [note], the note and the link below it. */
+        fun shareText(link: String, note: String = ""): String =
+            note.trim().let { if (it.isEmpty()) link else "$it\n$link" }
+
+        /** How long a note added to a shared link can be. */
+        const val SHARE_NOTE_MAX = 200
     }
 }
 

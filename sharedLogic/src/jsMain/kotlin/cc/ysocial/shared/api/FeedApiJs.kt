@@ -1,7 +1,6 @@
 package cc.ysocial.shared.api
 
 import cc.ysocial.shared.contract.FeedPage
-import cc.ysocial.shared.contract.FeedPreferences
 import kotlin.js.JsName
 import kotlin.js.JsStatic
 import kotlin.js.Promise
@@ -25,26 +24,36 @@ class FeedApiJs private constructor() {
             scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.latest(cursor)) }
 
         /**
-         * Resolves to `FeedPage`. Needs an approved account. Pass [anchor], a post id, instead of a
-         * cursor to restore a scroll position (`feed_anchor_not_found` when it's gone).
+         * Resolves to `FeedPage`. Needs an approved account. Pass [anchor], a post id, to continue at
+         * that post (`feed_anchor_not_found` when it's gone).
          */
         @JsStatic
         fun following(cursor: String? = null, signal: AbortSignal? = null, anchor: String? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor, anchor)) }
 
-        /** Resolves to `FeedPreferences` (`{ personalize, chosen, cleared: null }`). */
+        /** Resolves to `FeedPreferences` (`{ personalize, chosen }`). */
         @JsStatic
         fun preferences(signal: AbortSignal? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(FeedPreferences.serializer(), api.preferences()) }
 
         /** Resolves to `{ personalize, chosen: true, cleared }`, `cleared` counting deleted events. */
         @JsStatic
-        fun setPersonalize(personalize: Boolean): Promise<dynamic> =
-            scope.abortablePromise(null) { toPlain(FeedPreferences.serializer(), api.setPersonalize(personalize)) }
+        fun updatePreferences(personalize: Boolean): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(FeedPreferences.serializer(), api.updatePreferences(personalize)) }
 
-        /** Deletes the recorded activity; resolves to how many events it held. */
+        /** Deletes the recorded activity; resolves to how many records it held. */
         @JsStatic
-        fun resetActivity(): Promise<Int> = scope.abortablePromise(null) { api.resetActivity() }
+        fun clearActivity(): Promise<Int> = scope.abortablePromise(null) { api.clearActivity() }
+
+        /** Posts and replies using [topic] (without `#`), newest first. Resolves to `FeedPage`. Works signed out. */
+        @JsStatic
+        fun topic(topic: String, cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.topic(topic, cursor)) }
+
+        /** Resolves to how many posts and replies use [topic]. */
+        @JsStatic
+        fun topicPostCount(topic: String, signal: AbortSignal? = null): Promise<Int> =
+            scope.abortablePromise(signal) { api.topicPostCount(topic) }
     }
 }
 

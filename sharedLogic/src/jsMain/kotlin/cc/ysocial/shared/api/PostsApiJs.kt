@@ -1,15 +1,22 @@
 package cc.ysocial.shared.api
 
+import cc.ysocial.shared.contract.FeedPage
 import cc.ysocial.shared.contract.LikeState
+import cc.ysocial.shared.contract.PinState
 import cc.ysocial.shared.contract.Post
+import cc.ysocial.shared.contract.PostActivityPage
+import cc.ysocial.shared.contract.PostActivityType
 import cc.ysocial.shared.contract.PostEdits
 import cc.ysocial.shared.contract.PostImage
 import cc.ysocial.shared.contract.PostImageListSerializer
 import cc.ysocial.shared.contract.PostLinkPreviews
+import cc.ysocial.shared.contract.PostPoll
 import cc.ysocial.shared.contract.PostSong
 import cc.ysocial.shared.contract.PostStates
 import cc.ysocial.shared.contract.PostThread
+import cc.ysocial.shared.contract.PostTranslation
 import cc.ysocial.shared.contract.RepostState
+import cc.ysocial.shared.contract.SaveState
 import cc.ysocial.shared.contract.attachedImages
 import kotlin.js.JsName
 import kotlin.js.JsStatic
@@ -50,6 +57,81 @@ class PostsApiJs private constructor() {
         fun unrepost(postId: String): Promise<dynamic> =
             scope.abortablePromise(null) { toPlain(RepostState.serializer(), api.unrepost(postId)) }
 
+        /** Resolves to `{ saved }`. */
+        @JsStatic
+        fun save(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(SaveState.serializer(), api.save(postId)) }
+
+        /** Resolves to `{ saved }`. */
+        @JsStatic
+        fun unsave(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(SaveState.serializer(), api.unsave(postId)) }
+
+        /** The viewer's saved posts, last saved first. Resolves to `FeedPage`. */
+        @JsStatic
+        fun saved(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.saved(cursor)) }
+
+        /** Pins one of the viewer's own posts. Resolves to `{ pinned, previousPinnedId }`. */
+        @JsStatic
+        fun pin(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(PinState.serializer(), api.pin(postId)) }
+
+        /** Resolves to `{ pinned, previousPinnedId }`. */
+        @JsStatic
+        fun unpin(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(PinState.serializer(), api.unpin(postId)) }
+
+        /** Votes for the option at [optionIndex], or moves the vote there. Resolves to the `Poll` with its new results. */
+        @JsStatic
+        fun vote(postId: String, optionIndex: Int): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(PostPoll.serializer(), api.vote(postId, optionIndex)) }
+
+        /**
+         * Who acted on a post; [type] is `"likes"`, `"reposts"` or `"quotes"`. Resolves to
+         * `{ users, nextCursor }`; in the quotes, users carry the `quoteId` of their post.
+         */
+        @JsStatic
+        fun activity(postId: String, type: String, cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) {
+                val activity = requireNotNull(PostActivityType.entries.find { it.path == type }) { "Unknown activity: $type" }
+                toPlain(PostActivityPage.serializer(), api.activity(postId, activity, cursor))
+            }
+
+        /**
+         * Who voted for what in a public poll, or only for [options] (indices). Resolves to
+         * `{ users, nextCursor }`; users carry their `optionLabel`.
+         */
+        @JsStatic
+        fun voters(
+            postId: String,
+            options: Array<Int> = emptyArray(),
+            cursor: String? = null,
+            signal: AbortSignal? = null,
+        ): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(PostActivityPage.serializer(), api.voters(postId, options.toList(), cursor)) }
+
+        /**
+         * The post's text in [target], a language code such as `"en"`. Only when the session's
+         * `translation` is set. Resolves to `{ text, source, target, translated }`.
+         */
+        @JsStatic
+        fun translate(postId: String, target: String, signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(PostTranslation.serializer(), api.translate(postId, target)) }
+
+        /** Changes the text of one of the viewer's own posts, until its `editExpiresAt`. Resolves to the `Post`. */
+        @JsStatic
+        fun edit(postId: String, content: String): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(Post.serializer(), api.edit(postId, content)) }
+
+        /** Permanently deletes one of the viewer's own posts and the replies in its thread. */
+        @JsStatic
+        fun remove(postId: String): Promise<dynamic> =
+            scope.abortablePromise(null) {
+                api.delete(postId)
+                undefined
+            }
+
         /**
          * A text-only top-level post. Resolves to the new `Post`. Pass the same [clientId] (a UUID)
          * when retrying so it isn't posted twice.
@@ -61,7 +143,7 @@ class PostsApiJs private constructor() {
         /**
          * A post with everything it can carry. [input] is a `PostInput`: `{ content, clientId?,
          * gifToken?, voiceToken?, songId?, attachmentIds?, poll?: { title, options, anonymous? },
-         * quotedPostId? }`; `PostComposer.pollInput` makes the poll. Resolves to the new `Post`.
+         * quotedPostId?, voiceChat? }`; `PostComposer.voiceChatPost` makes one with a voice chat, `PostComposer.pollInput` makes the poll. Resolves to the new `Post`.
          */
         @JsStatic
         fun publish(input: dynamic): Promise<dynamic> =

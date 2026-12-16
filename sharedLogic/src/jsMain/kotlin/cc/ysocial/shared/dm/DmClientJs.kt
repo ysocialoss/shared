@@ -471,6 +471,22 @@ class DmClientJs private constructor(val userId: String, store: dynamic) {
                 DmSession.recentContacts(fromPlain(ListSerializer(Conversation.serializer()), conversations), userId, limit),
             )
 
+        /** Joined group chats to share to, most recent first, from already loaded `Conversation[]`. Returns `Conversation[]`. */
+        @JsStatic
+        fun recentGroupsOf(conversations: dynamic, limit: Int = 6): dynamic =
+            toPlain(
+                ListSerializer(Conversation.serializer()),
+                DmSession.recentGroups(fromPlain(ListSerializer(Conversation.serializer()), conversations), limit),
+            )
+
+        /** What sharing [link] sends: with a [note], the note and the link below it. */
+        @JsStatic
+        fun shareText(link: String, note: String = ""): String = DmSession.shareText(link, note)
+
+        /** How long a note added to a shared link can be. */
+        @JsStatic
+        val SHARE_NOTE_MAX: Int = DmSession.SHARE_NOTE_MAX
+
         /** A security code in groups of four, as shown to people. */
         @JsStatic
         fun formatCode(code: String): String = DmCrypto.formatCode(code)
