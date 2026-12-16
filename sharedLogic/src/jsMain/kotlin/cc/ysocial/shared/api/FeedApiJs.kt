@@ -18,15 +18,32 @@ class FeedApiJs private constructor() {
         private val scope = MainScope()
         private val api = FeedApi(webClient())
 
-        /** Resolves to `FeedPage` (`{ posts, repostedBy, nextCursor }`). Works signed out. */
+        /** Resolves to `FeedPage` (`{ posts, repostedBy, nextCursor, serverNow }`). Works signed out. */
         @JsStatic
         fun latest(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
             scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.latest(cursor)) }
 
-        /** Resolves to `FeedPage`. Needs an approved account. */
+        /**
+         * Resolves to `FeedPage`. Needs an approved account. Pass [anchor], a post id, to continue at
+         * that post (`feed_anchor_not_found` when it's gone).
+         */
         @JsStatic
-        fun following(cursor: String? = null, signal: AbortSignal? = null): Promise<dynamic> =
-            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor)) }
+        fun following(cursor: String? = null, signal: AbortSignal? = null, anchor: String? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPage.serializer(), api.following(cursor, anchor)) }
+
+        /** Resolves to `FeedPreferences` (`{ personalize, chosen }`). */
+        @JsStatic
+        fun preferences(signal: AbortSignal? = null): Promise<dynamic> =
+            scope.abortablePromise(signal) { toPlain(FeedPreferences.serializer(), api.preferences()) }
+
+        /** Resolves to `{ personalize, chosen: true, cleared }`, `cleared` counting deleted events. */
+        @JsStatic
+        fun updatePreferences(personalize: Boolean): Promise<dynamic> =
+            scope.abortablePromise(null) { toPlain(FeedPreferences.serializer(), api.updatePreferences(personalize)) }
+
+        /** Deletes the recorded activity; resolves to how many records it held. */
+        @JsStatic
+        fun clearActivity(): Promise<Int> = scope.abortablePromise(null) { api.clearActivity() }
 
         /** Posts and replies using [topic] (without `#`), newest first. Resolves to `FeedPage`. Works signed out. */
         @JsStatic
